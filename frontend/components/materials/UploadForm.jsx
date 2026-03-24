@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Upload, FileText, X, Check, AlertCircle } from 'lucide-react'
 import { Button } from '../ui/Button'
@@ -28,6 +28,8 @@ export function UploadForm({ onSuccess, onCancel }) {
     handleChange,
     handleBlur,
     validateAllFields,
+    validateField,
+    setFieldError,
     resetForm,
   } = useFormValidation(
     {
@@ -61,6 +63,17 @@ export function UploadForm({ onSuccess, onCancel }) {
     null,
     isStudent
   )
+
+  // Validate file whenever it changes (fixes closure issue with handleBlur)
+  useEffect(() => {
+    if (values.file) {
+      // File was selected - validate it directly
+      const fileError = validateField('file', values.file)
+      // Update both local error state and form hook error state
+      setError(fileError || null)
+      setFieldError('file', fileError || '')
+    }
+  }, [values.file, validateField, setFieldError])
 
   const contentTypes = isStudent
     ? [
@@ -96,6 +109,7 @@ export function UploadForm({ onSuccess, onCancel }) {
   const handleFileDrop = (e) => {
     try {
       e.preventDefault()
+      setError(null)
       if (!e || !e.dataTransfer || !e.dataTransfer.files) {
         return
       }
@@ -106,8 +120,8 @@ export function UploadForm({ onSuccess, onCancel }) {
       }
       const file = files[0]
       if (file) {
+        // Just set the file - validation happens in useEffect
         handleChange('file', file)
-        handleBlur('file')
       }
     } catch (err) {
       console.error('Error in file drop:', err)
@@ -117,10 +131,11 @@ export function UploadForm({ onSuccess, onCancel }) {
 
   const handleFileSelect = (e) => {
     try {
+      setError(null)
       const file = e.target?.files?.[0]
       if (file) {
+        // Just set the file - validation happens in useEffect
         handleChange('file', file)
-        handleBlur('file')
       }
     } catch (err) {
       console.error('Error selecting file:', err)

@@ -193,7 +193,15 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         ownerName: currentUser.fullName,
         ownerId: currentUser.id,
         ownerRole: currentUser.role,
-        members: 1,
+        members: [
+          {
+            userId: currentUser.id,
+            userName: currentUser.fullName,
+            role: 'owner',
+            joinedAt: new Date().toISOString(),
+            userAvatar: currentUser.avatar || '',
+          },
+        ],
         memberCount: 1,
         createdDate: new Date().toLocaleDateString('en-GB'),
         status: 'Active',
