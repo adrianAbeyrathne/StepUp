@@ -18,7 +18,7 @@ import { useAuth } from '../../context/AuthContext'
 import { Avatar } from '../ui/Avatar'
 
 export function Sidebar({ isOpen, setIsOpen }) {
-  const { currentUser, switchRole, isStudent, isTutor, isRep, isAdmin } =
+  const { currentUser, isStudent, isTutor, isRep, isAdmin } =
     useAuth()
   const navItems = [
     {
@@ -91,6 +91,15 @@ export function Sidebar({ isOpen, setIsOpen }) {
         name: 'Revenue',
         icon: DollarSign,
         path: '/admin/revenue',
+      },
+    )
+  }
+  if (isTutor) {
+    navItems.push(
+      {
+        name: 'Verification',
+        icon: ShieldCheck,
+        path: '/admin/moderation',
       },
     )
   }
@@ -167,24 +176,7 @@ export function Sidebar({ isOpen, setIsOpen }) {
           )}
         </div>
 
-        {/* Role Switcher (Demo Only) */}
-        {isOpen && (
-          <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-800">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-              Switch Role (Demo)
-            </p>
-            <select
-              className="w-full text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-1"
-              value={currentUser.role}
-              onChange={(e) => switchRole(e.target.value)}
-            >
-              <option value="student">Student</option>
-              <option value="tutor">Tutor</option>
-              <option value="representative">Representative</option>
-              <option value="admin">Admin</option>
-            </select>
-          </div>
-        )}
+
       </div>
     </motion.aside>
   )

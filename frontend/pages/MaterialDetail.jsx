@@ -23,6 +23,7 @@ import { mockMaterials } from '../data/mockData'
 import { StatusBadge } from '../components/materials/StatusBadge'
 import { Button } from '../components/ui/Button'
 import { Avatar } from '../components/ui/Avatar'
+import { downloadFromDataUrl, downloadFile } from '../utils/fileDownload'
 import { Badge } from '../components/ui/Badge'
 import { useAuth } from '../context/AuthContext'
 
@@ -405,25 +406,41 @@ export function MaterialDetail() {
   }
 
   const handleDownload = () => {
-    if (!material?.fileSize) {
+    if (!material?.id) {
       showToastMessage('Download unavailable — file information is missing', 'error')
       return
     }
     
-    showToastMessage(`Preparing download for ${material.fileName || 'file'}...`, 'success')
-    
-    const newCount = downloadCount + 1
-    setDownloadCount(newCount)
-    
     try {
-      const uploaded = JSON.parse(localStorage.getItem('uploadedMaterials') || '[]')
-      const idx = Array.isArray(uploaded) ? uploaded.findIndex(m => m.id === material.id) : -1
-      if (idx >= 0) {
-        uploaded[idx].downloadCount = newCount
-        localStorage.setItem('uploadedMaterials', JSON.stringify(uploaded))
+      // Try to get file from localStorage
+      const fileDataUrl = localStorage.getItem(`fileData_${material.id}`)
+      
+      if (!fileDataUrl) {
+        showToastMessage('❌ File not found in storage', 'error')
+        return
       }
-    } catch {
-      // Fail silently
+
+      // Trigger the download
+      downloadFromDataUrl(fileDataUrl, material.fileName || 'download')
+      showToastMessage(`✅ Downloading ${material.fileName || 'file'}...`, 'success')
+
+      // Increment download count
+      const newCount = downloadCount + 1
+      setDownloadCount(newCount)
+
+      try {
+        const uploaded = JSON.parse(localStorage.getItem('uploadedMaterials') || '[]')
+        const idx = Array.isArray(uploaded) ? uploaded.findIndex(m => m.id === material.id) : -1
+        if (idx >= 0) {
+          uploaded[idx].downloadCount = newCount
+          localStorage.setItem('uploadedMaterials', JSON.stringify(uploaded))
+        }
+      } catch (err) {
+        console.error('Error updating download count:', err)
+      }
+    } catch (error) {
+      console.error('Download error:', error)
+      showToastMessage('❌ Download failed. Please try again.', 'error')
     }
   }
 

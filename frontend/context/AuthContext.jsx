@@ -26,7 +26,9 @@ export function AuthProvider({ children }) {
     
     const user = users.find((u) => u.email === email && u.password === password)
     if (user) {
+      // Store user data and a mock token
       localStorage.setItem('currentUser', JSON.stringify(user))
+      localStorage.setItem('authToken', 'mock_token_' + user.id)
       setCurrentUser(user)
       return { success: true, user }
     }
@@ -59,15 +61,6 @@ export function AuthProvider({ children }) {
     setCurrentUser(null)
   }
 
-  const switchRole = (role) => {
-    // For demo purposes - switches the role of current user
-    if (currentUser) {
-      const updated = { ...currentUser, role }
-      setCurrentUser(updated)
-      localStorage.setItem('currentUser', JSON.stringify(updated))
-    }
-  }
-
   const isAdmin = currentUser?.role === 'admin'
   const isTutor = currentUser?.role === 'tutor'
   const isRep = currentUser?.role === 'representative'
@@ -83,7 +76,6 @@ export function AuthProvider({ children }) {
         login,
         register,
         logout,
-        switchRole,
         isAdmin,
         isTutor,
         isRep,

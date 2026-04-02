@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -15,7 +15,7 @@ import {
   Plus,
   X,
   Clock,
-  Loader,
+  Video,
 } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Badge } from '../components/ui/Badge'
@@ -23,7 +23,8 @@ import { Avatar } from '../components/ui/Avatar'
 import { mockClassrooms, mockMaterials } from '../data/mockData'
 import { useAuth } from '../context/AuthContext'
 import { InviteMembersModal } from '../components/classrooms/InviteMembersModal'
-import { JoinRequestsPanel } from '../components/classrooms/JoinRequestsPanel'
+import { VideoCall } from '../components/classrooms/VideoCall'
+import { ScheduleSessionModal } from '../components/classrooms/ScheduleSessionModal'
 import { MaterialCard } from '../components/materials/MaterialCard'
 
 // Toast Notification
@@ -47,6 +48,7 @@ const Toast = ({ message, type = 'success', visible }) => (
 // Main Component
 export function ClassroomDetail() {
   const { id } = useParams()
+  const classroomId = id
   const navigate = useNavigate()
   const { currentUser } = useAuth()
 
@@ -73,6 +75,8 @@ export function ClassroomDetail() {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false)
   const [discussions, setDiscussions] = useState([])
   const [sessions, setSessions] = useState([])
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false)
+  const [activeVideoSession, setActiveVideoSession] = useState(null)
   const [announcements, setAnnouncements] = useState([
     {
       id: 1,
@@ -85,6 +89,29 @@ export function ClassroomDetail() {
   const [toastMessage, setToastMessage] = useState('')
   const [toastType, setToastType] = useState('success')
   const [showToast, setShowToast] = useState(false)
+
+  const loadSessions = () => {
+    try {
+      const raw = localStorage.getItem('classroomSessions')
+      if (raw) {
+        const allSessions = JSON.parse(raw)
+        // Filter sessions for THIS classroom only
+        const classroomSessions = allSessions.filter(
+          s => s.classroomId === classroomId
+        )
+        setSessions(classroomSessions)
+      } else {
+        setSessions([])
+      }
+    } catch (error) {
+      console.error('Error loading sessions:', error)
+      setSessions([])
+    }
+  }
+
+  useEffect(() => {
+    loadSessions()
+  }, [classroomId])
 
   if (!classroom) {
     return (
@@ -179,26 +206,6 @@ export function ClassroomDetail() {
       ...discussions,
     ])
     showToastMessage('Discussion created successfully!', 'success')
-  }
-
-  const handleSessionSchedule = (title, date, time) => {
-    if (!title.trim() || !date || !time) {
-      showToastMessage('Please fill in all fields', 'error')
-      return
-    }
-    setSessions([
-      {
-        id: `sess-${Date.now()}`,
-        title,
-        date,
-        time,
-        status: 'scheduled',
-        registered: 0,
-        maxCapacity: 30,
-      },
-      ...sessions,
-    ])
-    showToastMessage('Session scheduled!', 'success')
   }
 
   const handleAnnouncement = (content, importance) => {
@@ -399,24 +406,91 @@ export function ClassroomDetail() {
 
           {/* Sessions Tab */}
           {activeTab === 'sessions' && (
-            <div className="space-y-4">
-              <div className="flex justify-between items-center">
+            <div className="space-y-6">
+              
+              {/* Header with Schedule Button */}
+              <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Live Sessions
+                  Scheduled Sessions
                 </h3>
-                {isOwner && <SessionCreateButton onSubmit={handleSessionSchedule} />}
+                <Button
+                  leftIcon={<Calendar className="h-4 w-4" />}
+                  onClick={() => setIsScheduleModalOpen(true)}
+                >
+                  Schedule Session
+                </Button>
               </div>
-              {sessions.length === 0 ? (
-                <EmptyState
-                  icon={Calendar}
-                  title="No upcoming sessions"
-                  message="Schedule a study session for this classroom."
-                />
-              ) : (
-                <div className="space-y-3">
+
+              {/* Sessions List */}
+              {sessions && sessions.length > 0 ? (
+                <div className="grid gap-4">
                   {sessions.map((session) => (
-                    <SessionItem key={session.id} session={session} />
+                    <div
+                      key={session.id}
+                      className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 hover:shadow-lg transition-shadow"
+                    >
+                      <div className="flex items-start justify-between">
+                        {/* Session Info */}
+                        <div className="flex-1">
+                          <h4 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
+                            {session.title}
+                          </h4>
+                          
+                          {session.description && (
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                              {session.description}
+                            </p>
+                          )}
+                          
+                          <div className="flex flex-wrap items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
+                            <span className="flex items-center gap-1">
+                              <Calendar className="h-4 w-4" />
+                              {session.date}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Clock className="h-4 w-4" />
+                              {session.time}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Video className="h-4 w-4" />
+                              {session.duration} minutes
+                            </span>
+                          </div>
+                          
+                          {session.scheduledBy && (
+                            <p className="text-xs text-gray-400 mt-2">
+                              Scheduled by {session.scheduledBy}
+                            </p>
+                          )}
+                        </div>
+                        
+                        {/* Join Button */}
+                        <Button
+                          onClick={() => setActiveVideoSession(session)}
+                          className="ml-4"
+                          leftIcon={<Video className="h-4 w-4" />}
+                        >
+                          Join Session
+                        </Button>
+                      </div>
+                    </div>
                   ))}
+                </div>
+              ) : (
+                <div className="text-center py-16 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
+                  <Calendar className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                  <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">
+                    No upcoming sessions
+                  </h3>
+                  <p className="text-gray-500 dark:text-gray-400 mb-6">
+                    Schedule a study session for this classroom.
+                  </p>
+                  <Button
+                    onClick={() => setIsScheduleModalOpen(true)}
+                    leftIcon={<Calendar className="h-4 w-4" />}
+                  >
+                    Schedule Session
+                  </Button>
                 </div>
               )}
             </div>
@@ -488,6 +562,22 @@ export function ClassroomDetail() {
         onClose={() => setIsInviteModalOpen(false)}
         classroomId={classroom.id}
       />
+
+      <ScheduleSessionModal
+        isOpen={isScheduleModalOpen}
+        onClose={() => setIsScheduleModalOpen(false)}
+        classroomId={classroom.id}
+        onSuccess={loadSessions}
+      />
+
+      {/* Video Call Modal - Renders when user clicks Join Session */}
+      {activeVideoSession && (
+        <VideoCall
+          session={activeVideoSession}
+          userName={currentUser?.fullName || 'Student'}
+          onClose={() => setActiveVideoSession(null)}
+        />
+      )}
     </div>
   )
 }
@@ -522,36 +612,6 @@ const DiscussionItem = ({ discussion }) => (
       <span>{discussion.replies} replies</span>
       <span>{discussion.views} views</span>
     </div>
-  </motion.div>
-)
-
-const SessionItem = ({ session }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 10 }}
-    animate={{ opacity: 1, y: 0 }}
-    className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4"
-  >
-    <div className="flex items-start justify-between mb-3">
-      <div>
-        <h4 className="font-semibold text-gray-900 dark:text-white">{session.title}</h4>
-      </div>
-      <Badge variant="success">{session.status}</Badge>
-    </div>
-    <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600 dark:text-gray-400 mb-3">
-      <div className="flex items-center gap-1">
-        <Calendar className="h-4 w-4" />
-        {new Date(session.date).toLocaleDateString()}
-      </div>
-      <div className="flex items-center gap-1">
-        <Clock className="h-4 w-4" />
-        {session.time}
-      </div>
-      <div className="flex items-center gap-1">
-        <Users className="h-4 w-4" />
-        {session.registered}/{session.maxCapacity} registered
-      </div>
-    </div>
-    <Button size="sm">Register Now</Button>
   </motion.div>
 )
 
@@ -676,102 +736,6 @@ const DiscussionCreateButton = ({ onSubmit }) => {
                   Cancel
                 </Button>
                 <Button onClick={handleSubmit}>Create Discussion</Button>
-              </div>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </>
-  )
-}
-
-const SessionCreateButton = ({ onSubmit }) => {
-  const [title, setTitle] = useState('')
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState('')
-  const [isOpen, setIsOpen] = useState(false)
-
-  const handleSubmit = () => {
-    onSubmit(title, date, time)
-    setTitle('')
-    setDate('')
-    setTime('')
-    setIsOpen(false)
-  }
-
-  return (
-    <>
-      <Button
-        size="sm"
-        leftIcon={<Plus className="h-4 w-4" />}
-        onClick={() => setIsOpen(true)}
-      >
-        Schedule Session
-      </Button>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-        >
-          <motion.div
-            initial={{ scale: 0.95 }}
-            animate={{ scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 w-full max-w-2xl"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-                Schedule a Session
-              </h2>
-              <button onClick={() => setIsOpen(false)}>
-                <X className="h-6 w-6" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-900 dark:text-white mb-2">
-                  Title *
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g., Weekly Study Group"
-                  className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-900 dark:text-white mb-2">
-                    Date *
-                  </label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-900 dark:text-white mb-2">
-                    Time *
-                  </label>
-                  <input
-                    type="time"
-                    value={time}
-                    onChange={(e) => setTime(e.target.value)}
-                    className="w-full px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-3 justify-end">
-                <Button variant="secondary" onClick={() => setIsOpen(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleSubmit}>Schedule</Button>
               </div>
             </div>
           </motion.div>

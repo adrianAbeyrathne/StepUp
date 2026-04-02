@@ -65,14 +65,11 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
     values.tags.length >= 1 &&
     !isSubmitting
 
-  // ✅ UPDATED — shows error AS the user types without #
   const handleTagInput = (e) => {
     const input = e.target.value
     setTagInput(input)
     if (input.length > 0 && !input.startsWith('#')) {
-      setTagError(
-        `⚠️ Tags must start with # — try #${input} instead`
-      )
+      setTagError(`⚠️ Tags must start with # — try #${input} instead`)
     } else {
       setTagError('')
     }
@@ -83,7 +80,6 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
       e.preventDefault()
       const trimmedInput = tagInput.trim()
 
-      // ✅ UPDATED — better # validation message
       if (!trimmedInput.startsWith('#')) {
         setTagError(
           `⚠️ "#" symbol is required — did you mean #${trimmedInput}? Fix it and press Enter.`
@@ -174,6 +170,7 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
     try {
       setIsSubmitting(true)
 
+      // ✅ NO BACKEND — pure localStorage only
       let currentUser = { fullName: 'Unknown User', role: 'student', id: 'unknown' }
       try {
         const stored = localStorage.getItem('currentUser')
@@ -193,15 +190,7 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         ownerName: currentUser.fullName,
         ownerId: currentUser.id,
         ownerRole: currentUser.role,
-        members: [
-          {
-            userId: currentUser.id,
-            userName: currentUser.fullName,
-            role: 'owner',
-            joinedAt: new Date().toISOString(),
-            userAvatar: currentUser.avatar || '',
-          },
-        ],
+        members: 1,
         memberCount: 1,
         createdDate: new Date().toLocaleDateString('en-GB'),
         status: 'Active',
@@ -369,9 +358,10 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         {/* Tags */}
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-            Tags{' '}
-            <span className="text-red-500">*</span>
-            <span className="text-xs font-normal text-gray-400 ml-1">(at least 1 required, max 5)</span>
+            Tags <span className="text-red-500">*</span>
+            <span className="text-xs font-normal text-gray-400 ml-1">
+              (at least 1 required, max 5)
+            </span>
           </label>
           <div className="space-y-3">
             <input
@@ -388,31 +378,35 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
                   : 'border-gray-300 dark:border-gray-700'
               }`}
             />
-
-            {/* Helper text */}
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              💡 Start with <span className="font-bold text-primary-600 dark:text-primary-400">#</span> then your tag name and press <span className="font-bold">Enter</span> — e.g.{' '}
-              <span className="text-primary-600 dark:text-primary-400 font-medium">#Revision</span>,{' '}
-              <span className="text-primary-600 dark:text-primary-400 font-medium">#GroupProject</span>
+              💡 Start with{' '}
+              <span className="font-bold text-primary-600 dark:text-primary-400">#</span>{' '}
+              then your tag name and press{' '}
+              <span className="font-bold">Enter</span> — e.g.{' '}
+              <span className="text-primary-600 dark:text-primary-400 font-medium">
+                #Revision
+              </span>
+              ,{' '}
+              <span className="text-primary-600 dark:text-primary-400 font-medium">
+                #GroupProject
+              </span>
             </p>
 
-            {/* Tag error message */}
             {tagError && (
               <div className="flex items-start gap-2 p-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
                 <span className="text-red-500 text-sm">{tagError}</span>
               </div>
             )}
 
-            {/* Tag success count */}
             {values.tags.length > 0 && !tagError && (
               <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                 <Check className="h-3 w-3" />
                 {values.tags.length} tag{values.tags.length !== 1 ? 's' : ''} added
-                {values.tags.length < 5 && ` — you can add ${5 - values.tags.length} more`}
+                {values.tags.length < 5 &&
+                  ` — you can add ${5 - values.tags.length} more`}
               </p>
             )}
 
-            {/* Tag badges */}
             {values.tags.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {values.tags.map((tag) => (

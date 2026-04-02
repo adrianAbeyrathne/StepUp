@@ -1,6 +1,6 @@
 import React from 'react'
 import { motion } from 'framer-motion'
-import { Calendar, Clock, Users, DollarSign, Edit2, Bell, Trash2 } from 'lucide-react'
+import { Calendar, Clock, Users, DollarSign, Edit2, Bell, Trash2, Video } from 'lucide-react'
 import { Badge } from '../ui/Badge'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
@@ -72,6 +72,20 @@ export function SessionCard({ session, onBook, isEnrolled, onEdit, onReminder, o
           <Button size="sm" onClick={onBook} disabled={isFull}>
             {isFull ? 'Full' : 'Book Now'}
           </Button>
+        )}
+      </div>
+
+      <div className="pt-3 mt-3 border-t border-gray-100 dark:border-gray-700">
+        {session.meetingLink ? (
+          <button
+            onClick={() => window.open(session.meetingLink, '_blank')}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
+          >
+            <Video className="h-4 w-4" />
+            Join Meeting
+          </button>
+        ) : (
+          <p className="text-xs text-gray-400">No meeting link added</p>
         )}
       </div>
 

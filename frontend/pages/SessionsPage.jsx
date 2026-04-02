@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   ChevronLeft, ChevronRight, Plus, X, Clock, MapPin, AlertCircle,
-  Edit2, Trash2, Bell, CheckCircle, Calendar as CalendarIcon
+  Edit2, Trash2, Bell, CheckCircle, Calendar as CalendarIcon, Video, Copy, Check
 } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Modal } from '../components/ui/Modal'
@@ -24,6 +24,7 @@ export function SessionsPage() {
     description: '',
     startTime: '',
     endTime: '',
+    meetingLink: '',
   })
   const [formErrors, setFormErrors] = useState({})
   const [pickerMonth, setPickerMonth] = useState(new Date().getMonth())
@@ -130,6 +131,7 @@ export function SessionsPage() {
   // Form validation
   const validateForm = () => {
     const errors = {}
+    const urlPattern = /^https?:\/\/.+/i
     
     if (!formData.title.trim()) {
       errors.title = 'Session title is required'
@@ -155,6 +157,13 @@ export function SessionsPage() {
       }
     }
 
+    const cleanedMeetingLink = (formData.meetingLink || '').trim()
+    if (cleanedMeetingLink) {
+      if (cleanedMeetingLink.length > 500 || !urlPattern.test(cleanedMeetingLink)) {
+        errors.meetingLink = 'Please enter a valid meeting URL (must start with http:// or https://)'
+      }
+    }
+
     setFormErrors(errors)
     return Object.keys(errors).length === 0
   }
@@ -163,7 +172,7 @@ export function SessionsPage() {
   const handleAddSession = (dateToAdd) => {
     setSelectedDate(dateToAdd)
     setEditingSession(null)
-    setFormData({ title: '', description: '', startTime: '', endTime: '' })
+    setFormData({ title: '', description: '', startTime: '', endTime: '', meetingLink: '' })
     setFormErrors({})
     setShowAddModal(true)
   }
@@ -175,6 +184,7 @@ export function SessionsPage() {
       description: session.description,
       startTime: session.startTime,
       endTime: session.endTime,
+      meetingLink: session.meetingLink || '',
     })
     setFormErrors({})
     setShowAddModal(true)
@@ -184,6 +194,7 @@ export function SessionsPage() {
     if (!validateForm()) return
 
     const dateStr = editingSession ? editingSession.date : selectedDate.toISOString().split('T')[0]
+    const cleanedMeetingLink = (formData.meetingLink || '').trim()
     
     if (editingSession) {
       // Edit existing session
@@ -192,6 +203,7 @@ export function SessionsPage() {
           ? {
               ...editingSession,
               ...formData,
+              meetingLink: cleanedMeetingLink || null,
             }
           : s
       )
@@ -207,6 +219,7 @@ export function SessionsPage() {
         description: formData.description,
         startTime: formData.startTime,
         endTime: formData.endTime,
+        meetingLink: cleanedMeetingLink || null,
         createdBy: currentUser.id,
       }
       saveSessions([...sessions, newSession])
@@ -228,7 +241,31 @@ export function SessionsPage() {
   }
 
   const handleSetReminder = (session, minutesBefore) => {
-    showToast(`Reminder set for ${minutesBefore === 60 ? '1 hour' : '24 hours'} before "${session.title}"`, 'success')
+    const base = `Reminder set for ${minutesBefore === 60 ? '1 hour' : '24 hours'} before "${session.title}"`
+    const message = session.meetingLink ? `${base}. Click to join: ${session.meetingLink}` : base
+    showToast(message, 'success')
+  }
+
+  const getMeetingPlatform = (meetingLink) => {
+    const normalized = (meetingLink || '').toLowerCase()
+    if (normalized.includes('zoom')) return 'Zoom'
+    if (normalized.includes('teams.microsoft')) return 'Microsoft Teams'
+    if (normalized.includes('meet.google')) return 'Google Meet'
+    return 'Video Meeting'
+  }
+
+  const [copied, setCopied] = useState(false)
+
+  const handleCopyMeetingLink = async (meetingLink) => {
+    if (!meetingLink) return
+    try {
+      await navigator.clipboard.writeText(meetingLink)
+      setCopied(true)
+      showToast('Meeting link copied!', 'success')
+      setTimeout(() => setCopied(false), 1500)
+    } catch (error) {
+      showToast('Failed to copy meeting link', 'error')
+    }
   }
 
   const getSessionColor = (status) => {
@@ -475,7 +512,7 @@ export function SessionsPage() {
             setShowAddModal(false)
             setSelectedDate(null)
             setEditingSession(null)
-            setFormData({ title: '', description: '', startTime: '', endTime: '' })
+            setFormData({ title: '', description: '', startTime: '', endTime: '', meetingLink: '' })
             setFormErrors({})
           }}
           title={editingSession ? 'Edit Session' : `Add Session - ${selectedDate?.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`}
@@ -576,6 +613,33 @@ export function SessionsPage() {
               </div>
             </div>
 
+            {/* Meeting Link */}
+            <div>
+              <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
+                Meeting Link
+              </label>
+              <input
+                type="url"
+                value={formData.meetingLink}
+                onChange={(e) => {
+                  setFormData({ ...formData, meetingLink: e.target.value })
+                  if (formErrors.meetingLink) setFormErrors({ ...formErrors, meetingLink: '' })
+                }}
+                placeholder="https://zoom.us/j/123456789 or https://teams.microsoft.com/..."
+                className={`w-full px-4 py-2 rounded-lg border ${
+                  formErrors.meetingLink
+                    ? 'border-red-500 focus:ring-red-500'
+                    : 'border-gray-300 dark:border-gray-600 focus:ring-primary-500'
+                } bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 transition-colors`}
+              />
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Add a Zoom, Teams, or Google Meet link for this session (optional)
+              </p>
+              {formErrors.meetingLink && (
+                <p className="mt-1 text-xs text-red-500">{formErrors.meetingLink}</p>
+              )}
+            </div>
+
             {/* Action Buttons */}
             <div className="flex gap-3 pt-4">
               <Button
@@ -641,6 +705,47 @@ export function SessionsPage() {
             <div>
               <h4 className="font-semibold text-gray-900 dark:text-white mb-2">Description</h4>
               <p className="text-gray-600 dark:text-gray-400">{selectedSession.description}</p>
+            </div>
+
+            {/* Meeting Details */}
+            <div>
+              <h4 className="font-semibold text-gray-900 dark:text-white mb-2">Meeting Details</h4>
+              {selectedSession.meetingLink ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <Video className="h-4 w-4 text-blue-600" />
+                    <span>{getMeetingPlatform(selectedSession.meetingLink)}</span>
+                  </div>
+                  <a
+                    href={selectedSession.meetingLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sm text-blue-600 hover:text-blue-700 break-all"
+                  >
+                    {selectedSession.meetingLink}
+                  </a>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => window.open(selectedSession.meetingLink, '_blank')}
+                      className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
+                    >
+                      <Video className="h-4 w-4" />
+                      Join Meeting
+                    </button>
+                    <button
+                      onClick={() => handleCopyMeetingLink(selectedSession.meetingLink)}
+                      className="flex items-center gap-2 px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 rounded-lg text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                    >
+                      {copied ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
+                      {copied ? 'Copied' : 'Copy Link'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  This session does not have a video meeting link yet.
+                </p>
+              )}
             </div>
 
             {/* Action Buttons */}

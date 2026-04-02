@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext'
 import { mockModules } from '../../data/mockData'
 import { useFormValidation, FieldError, CharacterCounter, ValidatedField } from '../../hooks/useFormValidation.jsx'
 import { showToast } from '../ui/Toast'
+import { fileToDataUrl } from '../../utils/fileDownload'
 
 export function UploadForm({ onSuccess, onCancel }) {
   // Safely read user from auth context
@@ -201,6 +202,22 @@ export function UploadForm({ onSuccess, onCancel }) {
           // Use default user if parsing fails
         }
 
+        // Determine status based on role
+        // Tutor/Admin uploads are auto-verified, student uploads need verification
+        const isTutorOrAdmin = currentUser.role === 'tutor' || currentUser.role === 'admin'
+        const materialStatus = isTutorOrAdmin ? 'Verified' : 'Pending Verification'
+
+        // Convert file to base64 for storage
+        let fileDataUrl = null
+        try {
+          fileDataUrl = await fileToDataUrl(safeFile)
+        } catch (fileError) {
+          console.error('Error converting file:', fileError)
+          showToast('File is too large to store. Please use a smaller file (max 5MB).', 'error')
+          setIsUploading(false)
+          return
+        }
+
         // Build material object with all required fields
         const newMaterial = {
           id: Date.now().toString(),
@@ -216,9 +233,10 @@ export function UploadForm({ onSuccess, onCancel }) {
             : '0 MB',
           uploadedBy: (currentUser && currentUser.fullName) || 'Unknown User',
           uploaderRole: (currentUser && currentUser.role) || 'student',
-          status: 'Pending Verification',
+          status: materialStatus,
           uploadDate: new Date().toLocaleDateString('en-GB'),
           version: 1,
+          downloadCount: 0,
         }
 
         // Save to localStorage safely
@@ -246,6 +264,19 @@ export function UploadForm({ onSuccess, onCancel }) {
             'uploadedMaterials',
             JSON.stringify(existingMaterials)
           )
+
+          // Store the actual file blob separately in localStorage with material ID as key
+          try {
+            localStorage.setItem(`fileData_${newMaterial.id}`, fileDataUrl)
+          } catch (fileStorageError) {
+            console.error('Error storing file data:', fileStorageError)
+            // If file storage fails, remove the material metadata too
+            existingMaterials = existingMaterials.filter(m => m.id !== newMaterial.id)
+            localStorage.setItem('uploadedMaterials', JSON.stringify(existingMaterials))
+            showToast('File is too large to store. Please use a smaller file.', 'error')
+            setIsUploading(false)
+            return
+          }
         } catch (storageError) {
           console.error('Error saving to localStorage:', storageError)
           showToast('Failed to save material. Try again.', 'error')
@@ -255,7 +286,10 @@ export function UploadForm({ onSuccess, onCancel }) {
         }
 
         // Success!
-        showToast('Material uploaded successfully! Pending verification.', 'success')
+        const successMessage = isTutorOrAdmin 
+          ? '✅ Material uploaded and automatically verified!' 
+          : '⏳ Material uploaded! Pending verification by tutor/admin.'
+        showToast(successMessage, 'success')
         resetForm()
         setStep(1)
         setUploadProgress(0)

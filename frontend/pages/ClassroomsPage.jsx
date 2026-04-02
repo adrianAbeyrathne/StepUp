@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Users, Lock, Unlock, BookOpen } from 'lucide-react'
+import { Plus, Lock, Unlock, BookOpen } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { ClassroomCard } from '../components/classrooms/ClassroomCard'
 import { CreateClassroomModal } from '../components/classrooms/CreateClassroomModal'
@@ -12,9 +12,9 @@ export function ClassroomsPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [allClassrooms, setAllClassrooms] = useState([])
 
+  // ✅ Pure localStorage — no backend calls at all
   const loadClassrooms = () => {
     try {
-      // Load user-created classrooms from localStorage
       let created = []
       try {
         const raw = localStorage.getItem('createdClassrooms')
@@ -26,10 +26,7 @@ export function ClassroomsPage() {
         created = []
       }
 
-      // Load mock classrooms safely
       const mock = Array.isArray(mockClassrooms) ? mockClassrooms : []
-
-      // Combine — created ones first, then mock
       setAllClassrooms([...created, ...mock])
     } catch {
       const mock = Array.isArray(mockClassrooms) ? mockClassrooms : []
@@ -41,46 +38,9 @@ export function ClassroomsPage() {
     loadClassrooms()
   }, [])
 
-  // Filter classrooms to show:
-  // 1. Classrooms the logged-in user created (from localStorage)
-  // 2. Mock classrooms — always show all of them
   const myClassrooms = allClassrooms.filter((c) => {
     if (!c) return false
-
-    // Always show mock classrooms (they have an 'id' starting with 'c')
-    // Check if this is a mock classroom by checking if id is c1, c2, c3 etc
-    const isMockClassroom = mockClassrooms.some((mc) => mc.id === c.id)
-    if (isMockClassroom) return true
-
-    // For user-created classrooms, check ownership
-    const ownerField = (
-      c.owner ||
-      c.ownerName ||
-      ''
-    ).toLowerCase().trim()
-
-    const currentUserName = (
-      user?.fullName ||
-      user?.name ||
-      ''
-    ).toLowerCase().trim()
-
-    // Show if the current user is the owner
-    if (ownerField && currentUserName && ownerField === currentUserName) {
-      return true
-    }
-
-    // Show if user is in members array (for classrooms with members as array)
-    if (c.members && Array.isArray(c.members)) {
-      return c.members.some(
-        (m) => m?.userId === user?.id || m?.userName === user?.fullName
-      )
-    }
-
-    // If no user is logged in, still show created classrooms
-    if (!user) return true
-
-    return false
+    return true
   })
 
   const handleCreateSuccess = () => {
@@ -88,7 +48,6 @@ export function ClassroomsPage() {
     setIsCreateModalOpen(false)
   }
 
-  // Count stats
   const sharedCount = myClassrooms.filter(
     (c) => (c.privacy || '').toLowerCase() === 'shared'
   ).length
@@ -193,7 +152,6 @@ export function ClassroomsPage() {
         )}
       </AnimatePresence>
 
-      {/* Create Classroom Modal */}
       <CreateClassroomModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}

@@ -22,8 +22,22 @@ exports.protect = async (req, res, next) => {
       });
     }
 
+    // Handle mock tokens for development (format: mock_token_USER_ID)
+    if (token.startsWith('mock_token_')) {
+      const userId = token.replace('mock_token_', '');
+      
+      // For development, just create a simple mock user object
+      req.user = {
+        _id: userId,
+        name: 'Development User',
+        email: `dev_${userId}@stepup.local`,
+        role: 'Student'
+      };
+      return next();
+    }
+
     try {
-      // Verify token
+      // Verify JWT token
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
       // Get user from token (exclude password)
