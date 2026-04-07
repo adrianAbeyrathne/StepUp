@@ -42,9 +42,7 @@ const materialSchema = new mongoose.Schema({
     type: String,
     required: [true, 'File name is required']
   },
-  fileSize: {
-    type: String
-  },
+  fileSize: { type: String },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -71,14 +69,17 @@ const materialSchema = new mongoose.Schema({
   },
   verifiedAt: { type: Date },
   rejectionReason: { type: String },
-  downloadCount: { type: Number, default: 0 },
+  downloadCount: { type: Number, default: 0, min: 0 },
   currentVersion: { type: Number, default: 1 },
   isHidden: { type: Boolean, default: false }
 }, { timestamps: true })
 
+// Indexes for faster queries
 materialSchema.index({ uploadedBy: 1 })
 materialSchema.index({ status: 1 })
 materialSchema.index({ module: 1 })
 materialSchema.index({ isHidden: 1 })
+materialSchema.index({ createdAt: -1 })
+materialSchema.index({ downloadCount: -1 })
 
 module.exports = mongoose.model('Material', materialSchema)

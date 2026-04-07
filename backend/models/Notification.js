@@ -8,7 +8,8 @@ const notificationSchema = new mongoose.Schema({
   },
   title: {
     type: String,
-    required: [true, 'Title is required']
+    required: [true, 'Title is required'],
+    trim: true
   },
   message: {
     type: String,
@@ -42,12 +43,10 @@ const notificationSchema = new mongoose.Schema({
   }
 }, { timestamps: true })
 
+// Indexes for faster queries
 notificationSchema.index({ userId: 1 })
 notificationSchema.index({ isRead: 1 })
 notificationSchema.index({ type: 1 })
-notificationSchema.index({ createdAt: -1 })
+notificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 })
 
-module.exports = mongoose.model(
-  'Notification',
-  notificationSchema
-)
+module.exports = mongoose.model('Notification', notificationSchema)

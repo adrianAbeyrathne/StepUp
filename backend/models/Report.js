@@ -24,6 +24,7 @@ const reportSchema = new mongoose.Schema({
   },
   comments: {
     type: String,
+    trim: true,
     maxlength: [300, 'Comments cannot exceed 300 characters']
   },
   status: {
@@ -43,6 +44,7 @@ const reportSchema = new mongoose.Schema({
   reviewedAt: { type: Date }
 }, { timestamps: true })
 
+// Indexes for faster queries
 reportSchema.index({ materialId: 1 })
 reportSchema.index({ status: 1 })
 reportSchema.index({ reportedBy: 1 })

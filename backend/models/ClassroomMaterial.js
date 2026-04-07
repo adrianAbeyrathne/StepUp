@@ -13,8 +13,9 @@ const classroomMaterialSchema = new mongoose.Schema({
   },
   title: {
     type: String,
-    required: [true, 'Title is required'],
-    trim: true
+    required: [true, 'Please provide a title'], // keep feature branch message
+    trim: true,
+    maxlength: [200, 'Title cannot exceed 200 characters'] // keep feature branch limit
   },
   type: {
     type: String,
@@ -30,7 +31,4 @@ const classroomMaterialSchema = new mongoose.Schema({
 
 classroomMaterialSchema.index({ classroomId: 1 })
 
-module.exports = mongoose.model(
-  'ClassroomMaterial',
-  classroomMaterialSchema
-)
+module.exports = mongoose.model('ClassroomMaterial', classroomMaterialSchema)

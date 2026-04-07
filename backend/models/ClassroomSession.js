@@ -24,11 +24,11 @@ const classroomSessionSchema = new mongoose.Schema({
   },
   startTime: {
     type: String,
-    required: [true, 'Start time is required']
+    required: [true, 'Please provide start time']
   },
   endTime: {
     type: String,
-    required: [true, 'End time is required']
+    required: [true, 'Please provide end time']
   },
   duration: {
     type: Number,
@@ -41,17 +41,15 @@ const classroomSessionSchema = new mongoose.Schema({
   }],
   status: {
     type: String,
-    default: 'upcoming',
-    enum: ['upcoming', 'completed', 'cancelled']
+    enum: ['upcoming', 'completed', 'cancelled'],
+    default: 'upcoming'
   },
   isCompleted: { type: Boolean, default: false }
 }, { timestamps: true })
 
+// Indexes
 classroomSessionSchema.index({ classroomId: 1 })
 classroomSessionSchema.index({ date: 1 })
 classroomSessionSchema.index({ scheduledBy: 1 })
 
-module.exports = mongoose.model(
-  'ClassroomSession',
-  classroomSessionSchema
-)
+module.exports = mongoose.model('ClassroomSession', classroomSessionSchema)

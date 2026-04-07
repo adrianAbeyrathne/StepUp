@@ -34,10 +34,16 @@ const classroomSchema = new mongoose.Schema({
   },
   privacy: {
     type: String,
-    required: [true, 'Privacy setting is required'],
-    enum: ['Private', 'Shared']
+    required: [true, 'Please provide a privacy setting'],
+    enum: {
+      values: ['Private', 'Shared'],
+      message: '{VALUE} is not a valid privacy setting'
+    }
   },
-  tags: [{ type: String, trim: true }],
+  tags: [{
+    type: String,
+    trim: true
+  }],
   owner: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -58,6 +64,7 @@ const classroomSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true }
 }, { timestamps: true })
 
+// Indexes
 classroomSchema.index({ owner: 1 })
 classroomSchema.index({ members: 1 })
 classroomSchema.index({ privacy: 1 })

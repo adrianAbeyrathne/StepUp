@@ -22,7 +22,9 @@ const materialVersionSchema = new mongoose.Schema({
   changelog: {
     type: String,
     required: [true, 'Changelog is required'],
-    minlength: [10, 'Changelog must be at least 10 characters']
+    trim: true,
+    minlength: [10, 'Changelog must be at least 10 characters'],
+    maxlength: [500, 'Changelog cannot exceed 500 characters']
   },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -31,9 +33,7 @@ const materialVersionSchema = new mongoose.Schema({
   }
 }, { timestamps: true })
 
+// Index for faster queries
 materialVersionSchema.index({ materialId: 1 })
 
-module.exports = mongoose.model(
-  'MaterialVersion',
-  materialVersionSchema
-)
+module.exports = mongoose.model('MaterialVersion', materialVersionSchema)
