@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Menu, Search, Sun, Moon, Bell, LogOut } from 'lucide-react'
 import { useTheme } from '../../context/ThemeContext'
@@ -6,7 +6,36 @@ import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../ui/Avatar'
 import { showToast } from '../ui/Toast'
-import { getNotificationUpdateEventName, getNotificationsForUser } from '../../utils/notificationHelper'
+import { getNotificationUpdateEventName } from '../../utils/notificationHelper'
+
+function readArray(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+async function fetchBackendUnreadCount() {
+  const token = localStorage.getItem('authToken')
+  if (!token) return null
+
+  try {
+    const response = await fetch('/api/notifications?unread=true&limit=1', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) return null
+
+    const count = Number(payload?.data?.unreadCount)
+    return Number.isFinite(count) ? count : null
+  } catch {
+    return null
+  }
+}
 
 export function Header({ toggleSidebar, title, onOpenNotifications }) {
   const { theme, toggleTheme } = useTheme()
@@ -14,12 +43,34 @@ export function Header({ toggleSidebar, title, onOpenNotifications }) {
   const navigate = useNavigate()
   const [notificationTick, setNotificationTick] = useState(0)
   const [shakeBell, setShakeBell] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
   const previousUnreadRef = useRef(0)
   const eventName = getNotificationUpdateEventName()
 
-  const unreadCount = useMemo(() => {
-    if (!currentUser?.id) return 0
-    return getNotificationsForUser(currentUser.id).filter((item) => !item.isRead).length
+  useEffect(() => {
+    let cancelled = false
+
+    const loadUnreadCount = async () => {
+      const uid = currentUser?.id?.toString()
+      if (!uid) {
+        if (!cancelled) setUnreadCount(0)
+        return
+      }
+
+      const apiUnread = await fetchBackendUnreadCount()
+      const localUnread = readArray('notifications').filter((item) => (
+        item?.userId?.toString?.() === uid &&
+        !item?.isRead
+      )).length
+
+      const total = (apiUnread ?? 0) + localUnread
+      if (!cancelled) setUnreadCount(total)
+    }
+
+    loadUnreadCount()
+    return () => {
+      cancelled = true
+    }
   }, [currentUser?.id, notificationTick])
 
   useEffect(() => {
@@ -30,9 +81,11 @@ export function Header({ toggleSidebar, title, onOpenNotifications }) {
 
     window.addEventListener(eventName, onAnyNotificationUpdate)
     window.addEventListener('storage', onStorage)
+    window.addEventListener('focus', onAnyNotificationUpdate)
     return () => {
       window.removeEventListener(eventName, onAnyNotificationUpdate)
       window.removeEventListener('storage', onStorage)
+      window.removeEventListener('focus', onAnyNotificationUpdate)
     }
   }, [eventName])
 

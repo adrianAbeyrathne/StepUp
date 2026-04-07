@@ -63,10 +63,8 @@ function collectLegacyUsers() {
 }
 
 function cleanupLegacyStorage() {
-  for (const key of LEGACY_KEYS) {
-    localStorage.removeItem(key)
-    sessionStorage.removeItem(key)
-  }
+  // Keep local user caches so quick-login identity lists remain available in UI/browser.
+  // Mark migration as done without destroying registered user snapshots.
   localStorage.setItem(LEGACY_MIGRATED_KEY, '1')
 }
 

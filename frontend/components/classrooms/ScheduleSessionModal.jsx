@@ -58,6 +58,48 @@ function safeReadArray(key) {
   }
 }
 
+function safeReadMap(key) {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function findClassroomName(classroomId) {
+  const created = safeReadArray('createdClassrooms')
+  const foundCreated = created.find((item) => item?.id?.toString() === classroomId?.toString())
+  if (foundCreated?.name) return foundCreated.name
+
+  const shared = safeReadArray('classrooms')
+  const foundShared = shared.find((item) => item?.id?.toString() === classroomId?.toString())
+  return foundShared?.name || 'Classroom'
+}
+
+async function scheduleSessionViaApi({ classroomId, token, payload }) {
+  if (!classroomId || !token) return null
+  try {
+    const response = await fetch(`/api/classrooms/${classroomId}/sessions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+    const body = await response.json().catch(() => ({}))
+    if (!response.ok || !body?.success) {
+      throw new Error(body?.message || 'Unable to schedule session')
+    }
+    return body?.data || null
+  } catch {
+    return null
+  }
+}
+
 export function ScheduleSessionModal({
   isOpen,
   onClose,
@@ -69,6 +111,7 @@ export function ScheduleSessionModal({
   const [formValues, setFormValues] = useState(initialValues)
   const [errors, setErrors] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const isEditing = Boolean(initialSession?.id)
 
   useEffect(() => {
     if (!isOpen) return
@@ -136,14 +179,21 @@ export function ScheduleSessionModal({
     return Object.keys(nextErrors).length === 0
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
     if (!validate()) return
 
     setIsSubmitting(true)
     try {
+      const nowIso = new Date().toISOString()
+      const sessionId = isEditing ? initialSession.id : Date.now().toString()
+      const previousParticipants = Array.isArray(initialSession?.participants) ? initialSession.participants : []
+      const previousParticipantIds = new Set(
+        previousParticipants.map((p) => p?.id?.toString()).filter(Boolean),
+      )
+
       const newSession = {
-        id: Date.now().toString(),
+        id: sessionId,
         classroomId,
         title: formValues.title,
         description: formValues.description,
@@ -153,9 +203,67 @@ export function ScheduleSessionModal({
         meetingLink: formValues.meetingLink || `https://meet.jit.si/stepup-${Date.now().toString()}`,
         participants: formValues.participants || [],
         scheduledBy: currentUser?.fullName || currentUser?.name || 'Unknown',
+        scheduledById: currentUser?.id || null,
         status: 'upcoming',
         isCompleted: false,
-        createdAt: new Date().toISOString(),
+        createdAt: initialSession?.createdAt || nowIso,
+        updatedAt: nowIso,
+      }
+
+      if (!isEditing) {
+        const token = localStorage.getItem('authToken')
+        const apiPayload = {
+          title: formValues.title,
+          description: formValues.description,
+          date: formValues.date,
+          startTime: formValues.startTime,
+          endTime: formValues.endTime,
+          duration: Math.max(30, toMinutes(formValues.endTime) - toMinutes(formValues.startTime)),
+          participants: (Array.isArray(formValues.participants) ? formValues.participants : []).map((p) => ({
+            id: p?.id,
+            name: p?.name,
+            role: p?.role,
+            email: p?.email,
+          })),
+        }
+
+        const apiResult = await scheduleSessionViaApi({
+          classroomId,
+          token,
+          payload: apiPayload,
+        })
+
+        if (apiResult?.session) {
+          const sessionFromApi = apiResult.session
+          const normalizedSession = {
+            ...newSession,
+            id: sessionFromApi._id || sessionFromApi.id || sessionId,
+            date: formValues.date,
+            startTime: sessionFromApi.startTime || formValues.startTime,
+            endTime: sessionFromApi.endTime || formValues.endTime,
+            createdAt: sessionFromApi.createdAt || nowIso,
+            updatedAt: sessionFromApi.updatedAt || nowIso,
+          }
+
+          let existingSessions = []
+          try {
+            const raw = localStorage.getItem('classroomSessions')
+            if (raw) {
+              const parsed = JSON.parse(raw)
+              existingSessions = Array.isArray(parsed) ? parsed : []
+            }
+          } catch {
+            existingSessions = []
+          }
+
+          localStorage.setItem('classroomSessions', JSON.stringify([normalizedSession, ...existingSessions]))
+
+          showToast('Session scheduled successfully! Added to member calendars.', 'success')
+          if (typeof onSuccess === 'function') onSuccess()
+          if (typeof onClose === 'function') onClose()
+          resetForm()
+          return
+        }
       }
 
       let existing = []
@@ -169,47 +277,101 @@ export function ScheduleSessionModal({
         existing = []
       }
 
-      localStorage.setItem('classroomSessions', JSON.stringify([newSession, ...existing]))
+      const nextSessions = isEditing
+        ? existing.map((session) => (session?.id?.toString() === sessionId?.toString() ? newSession : session))
+        : [newSession, ...existing]
+
+      localStorage.setItem('classroomSessions', JSON.stringify(nextSessions))
 
       const notifications = safeReadArray('notifications')
       const calendarEvents = safeReadArray('calendarEvents')
-      const actorName = currentUser?.fullName || currentUser?.name || 'Someone'
+      const membersMap = safeReadMap('classroomMembersByClassroom')
+      const classroomMembers = Array.isArray(membersMap[classroomId]) ? membersMap[classroomId] : []
+      const schedulerId = currentUser?.id?.toString()
+      const schedulerName = currentUser?.fullName || currentUser?.name || 'Someone'
+      const classroomName = findClassroomName(classroomId)
 
-      const participantNotifications = []
-      const participantEvents = []
-      ;(Array.isArray(formValues.participants) ? formValues.participants : []).forEach((participant) => {
-        if (!participant?.id) return
+      const recipientMembers = classroomMembers.filter((member) => (
+        member?.userId?.toString() && member?.userId?.toString() !== schedulerId
+      ))
 
-        participantNotifications.push({
-          id: Date.now().toString() + Math.random(),
-          userId: participant.id,
-          title: 'New Session Scheduled',
-          message: `${actorName} scheduled a session '${formValues.title}' on ${formValues.date}`,
-          type: 'session',
-          isRead: false,
-          link: `/classrooms/${classroomId}`,
-          createdAt: new Date().toISOString(),
-        })
+      const selectedParticipants = Array.isArray(newSession.participants) ? newSession.participants : []
+      const selectedParticipantRecipients = selectedParticipants
+        .map((p) => ({ userId: p?.id?.toString(), userName: p?.name || 'Participant' }))
+        .filter((p) => p.userId && p.userId !== schedulerId)
 
-        participantEvents.push({
-          id: Date.now().toString() + participant.id,
-          userId: participant.id,
-          title: formValues.title,
-          category: 'Classroom Session',
-          date: formValues.date,
-          startTime: formValues.startTime,
-          endTime: formValues.endTime,
-          description: formValues.description,
-          status: 'upcoming',
-          relatedClassroomId: classroomId,
-          createdAt: new Date().toISOString(),
+      const mergedRecipientsMap = new Map()
+      recipientMembers.forEach((member) => {
+        mergedRecipientsMap.set(member.userId?.toString(), {
+          userId: member.userId?.toString(),
+          userName: member.userName || 'Member',
         })
       })
+      selectedParticipantRecipients.forEach((participant) => {
+        mergedRecipientsMap.set(participant.userId, participant)
+      })
 
-      localStorage.setItem('notifications', JSON.stringify([...participantNotifications, ...notifications]))
-      localStorage.setItem('calendarEvents', JSON.stringify([...participantEvents, ...calendarEvents]))
+      const allRecipients = Array.from(mergedRecipientsMap.values())
+      const recipientsForNotifications = isEditing
+        ? selectedParticipantRecipients.filter((recipient) => !previousParticipantIds.has(recipient.userId))
+        : allRecipients
 
-      showToast('Session scheduled successfully!', 'success')
+      const memberNotifications = recipientsForNotifications.map((member) => ({
+        id: Date.now().toString() + member.userId + Math.random().toString(36).slice(2),
+        userId: member.userId,
+        title: 'New Session Scheduled 📅',
+        message: `${schedulerName} scheduled '${newSession.title}' on ${newSession.date} at ${newSession.startTime}. Added to your calendar.`,
+        type: 'session',
+        isRead: false,
+        link: `/classrooms/${classroomId}`,
+        createdAt: new Date().toISOString(),
+      }))
+
+      const memberEvents = recipientsForNotifications.map((member) => ({
+        id: Date.now().toString() + member.userId,
+        userId: member.userId,
+        title: newSession.title,
+        category: 'Classroom Session',
+        date: newSession.date,
+        startTime: newSession.startTime,
+        endTime: newSession.endTime,
+        description: newSession.description || `Session in classroom: ${classroomName}`,
+        status: 'upcoming',
+        isCompleted: false,
+        reminder: '1 hour',
+        relatedClassroomId: classroomId,
+        createdAt: new Date().toISOString(),
+      }))
+
+      const schedulerEvent = schedulerId
+        ? {
+          id: Date.now().toString() + schedulerId,
+          userId: schedulerId,
+          title: newSession.title,
+          category: 'My Sessions',
+          date: newSession.date,
+          startTime: newSession.startTime,
+          endTime: newSession.endTime,
+          description: newSession.description || `Session in classroom: ${classroomName}`,
+          status: 'upcoming',
+          isCompleted: false,
+          reminder: '1 hour',
+          relatedClassroomId: classroomId,
+          createdAt: new Date().toISOString(),
+        }
+        : null
+
+      localStorage.setItem('notifications', JSON.stringify([...memberNotifications, ...notifications]))
+      localStorage.setItem(
+        'calendarEvents',
+        JSON.stringify([
+          ...(!isEditing && schedulerEvent ? [schedulerEvent] : []),
+          ...memberEvents,
+          ...calendarEvents,
+        ]),
+      )
+
+      showToast(isEditing ? 'Session updated successfully!' : 'Session scheduled successfully!', 'success')
       if (typeof onSuccess === 'function') onSuccess()
       if (typeof onClose === 'function') onClose()
       resetForm()
@@ -295,7 +457,7 @@ export function ScheduleSessionModal({
             Cancel
           </Button>
           <Button type="submit" className="flex-1" disabled={isSubmitting}>
-            {isSubmitting ? 'Scheduling...' : 'Schedule Session'}
+            {isSubmitting ? (isEditing ? 'Updating...' : 'Scheduling...') : (isEditing ? 'Update Session' : 'Schedule Session')}
           </Button>
         </div>
       </form>

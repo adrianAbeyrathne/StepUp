@@ -10,6 +10,7 @@ dotenv.config()
 
 // Initialize Express app
 const app = express()
+app.set('trust proxy', 1)
 
 // Connect to MongoDB
 connectDB()
@@ -21,23 +22,35 @@ app.use(helmet());
 app.use(cors({
   origin: process.env.NODE_ENV === 'production'
     ? process.env.FRONTEND_URL
-    : ['http://localhost:3000', 'http://localhost:3001'],
+    : [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/],
   credentials: true
 }));
 
+const isDevelopment = process.env.NODE_ENV !== 'production'
+
 // Rate limiting
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // Limit each IP to 100 requests per windowMs
-  message: 'Too many requests from this IP, please try again later.'
+  windowMs: 15 * 60 * 1000,
+  max: isDevelopment ? 5000 : 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many requests from this IP, please try again later.'
+  }
 });
 app.use('/api/', limiter);
 
 // Stricter rate limiting for auth endpoints
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: process.env.NODE_ENV === 'development' ? 500 : 10,
-  message: 'Too many authentication attempts, please try again later.'
+  max: isDevelopment ? 5000 : 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many authentication attempts, please try again later.'
+  }
 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
@@ -74,6 +87,10 @@ app.use('/api/versions', require('./routes/versionRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/classrooms', require('./routes/classroomRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/calendar', require('./routes/calendarRoutes'));
+
+// Backward-compatible direct alias for calendar events.
+app.get('/api/calendar/events', require('./middleware/authMiddleware').protect, require('./controllers/calendarController').getMyCalendarEvents);
 
 // 404 handler
 app.use((req, res) => {

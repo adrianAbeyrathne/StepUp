@@ -10,6 +10,7 @@ import { mockClassrooms } from '../data/mockData'
 import { useAuth } from '../context/AuthContext'
 import { VideoCall } from '../components/classrooms/VideoCall'
 import { ScheduleSessionModal } from '../components/classrooms/ScheduleSessionModal'
+import { UserParticipantSelector } from '../components/ui/UserParticipantSelector'
 import {
   getRegisteredUsers,
 } from '../utils/contentWorkflow'
@@ -22,7 +23,7 @@ import {
 
 const KEYS = {
   members: 'classroomMembersByClassroom',
-  requests: 'classroomJoinRequestsByClassroom',
+  requests: 'classroomJoinRequests',
   materials: 'classroomSharedMaterialsByClassroom',
   discussions: 'classroomDiscussionsByClassroom',
   activity: 'classroomActivityByClassroom',
@@ -35,6 +36,22 @@ function readMap(key) {
   try { const p = JSON.parse(localStorage.getItem(key) || '{}'); return p && typeof p === 'object' ? p : {} } catch { return {} }
 }
 function writeMap(key, value) { try { localStorage.setItem(key, JSON.stringify(value)) } catch {} }
+
+async function requestJoinDecision({ classroomId, userId, decision, token }) {
+  const action = decision === 'approve' ? 'approve' : 'reject'
+  const response = await fetch(`/api/classrooms/${classroomId}/requests/${userId}/${action}`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok || !payload?.success) {
+    throw new Error(payload?.message || 'Unable to update join request')
+  }
+  return payload
+}
 
 function normalizePrivacy(v) { return (v || 'shared').toString().toLowerCase() === 'private' ? 'private' : 'shared' }
 function ownerName(c) { return c?.ownerName || c?.owner || 'Unknown Owner' }
@@ -119,6 +136,8 @@ export function ClassroomDetail() {
   const [rejectReasonByMaterialId, setRejectReasonByMaterialId] = useState({})
   const [activeVideoSession, setActiveVideoSession] = useState(null)
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false)
+  const [editingSession, setEditingSession] = useState(null)
+  const [memberDraft, setMemberDraft] = useState([])
   const [copiedSessionId, setCopiedSessionId] = useState(null)
 
   useEffect(() => {
@@ -190,21 +209,77 @@ export function ClassroomDetail() {
     writeMap(KEYS.activity, map)
     setActivity(next)
   }
-  const approveRequest = (requestId) => {
-    const result = resolveJoinRequest({ classroom, requestId, decision: 'approve' })
-    if (!result.ok) {
+  const approveRequest = async (requestId) => {
+    const request = joinRequests.find((entry) => entry?.id?.toString() === requestId?.toString())
+    const authToken = localStorage.getItem('authToken')
+
+    if (request?.userId && authToken) {
+      try {
+        const result = await requestJoinDecision({
+          classroomId: id,
+          userId: request.userId,
+          decision: 'approve',
+          token: authToken,
+        })
+
+        const approvedMember = result?.data?.membership?.userId
+        const approvedUserId = approvedMember?._id || request.userId
+        const approvedUserName = approvedMember?.name || request.userName
+
+        if (approvedUserId && !members.some((m) => m?.userId?.toString() === approvedUserId?.toString())) {
+          saveMembers([
+            ...members,
+            {
+              userId: approvedUserId,
+              userName: approvedUserName,
+              role: 'member',
+              joinedAt: new Date().toISOString(),
+            },
+          ])
+        }
+
+        saveJoinRequests(joinRequests.filter((entry) => entry?.id?.toString() !== requestId?.toString()))
+        addActivity(approvedUserName, 'joined the classroom')
+        showToast('Member approved! Calendar event and reminder created.', 'success')
+        return
+      } catch {
+        // Fall through to local fallback behavior for environments still using local mode.
+      }
+    }
+
+    const fallback = resolveJoinRequest({ classroom, requestId, decision: 'approve' })
+    if (!fallback.ok) {
       showToast('Unable to approve this request.', 'error')
       return
     }
-    const request = result.request
+    const fallbackRequest = fallback.request
     const nextMembers = readMap(KEYS.members)[id] || members
     saveMembers(nextMembers)
     setJoinRequests(getPendingMembershipEntries(id))
-    addActivity(request?.userName, 'joined the classroom', request?.userAvatar)
+    addActivity(fallbackRequest?.userName, 'joined the classroom', fallbackRequest?.userAvatar)
     showToast('Member approved!', 'success')
   }
 
-  const rejectRequest = (requestId) => {
+  const rejectRequest = async (requestId) => {
+    const request = joinRequests.find((entry) => entry?.id?.toString() === requestId?.toString())
+    const authToken = localStorage.getItem('authToken')
+
+    if (request?.userId && authToken) {
+      try {
+        await requestJoinDecision({
+          classroomId: id,
+          userId: request.userId,
+          decision: 'reject',
+          token: authToken,
+        })
+        saveJoinRequests(joinRequests.filter((entry) => entry?.id?.toString() !== requestId?.toString()))
+        showToast('Request rejected', 'info')
+        return
+      } catch {
+        // Fall through to local fallback behavior.
+      }
+    }
+
     const result = resolveJoinRequest({ classroom, requestId, decision: 'deny' })
     if (!result.ok) {
       showToast('Unable to reject this request.', 'error')
@@ -222,6 +297,97 @@ export function ClassroomDetail() {
     if (!currentUserId || !session) return false
     if (isOwner) return true
     return session?.scheduledById?.toString() === currentUserId
+  }
+
+  const addMembersToClassroom = () => {
+    if (!isOwner) return
+    if (!Array.isArray(memberDraft) || memberDraft.length === 0) {
+      showToast('Select at least one user to add.', 'info')
+      return
+    }
+
+    const existingIds = new Set(members.map((member) => member?.userId?.toString()).filter(Boolean))
+    const additions = memberDraft.filter((member) => {
+      const uid = member?.id?.toString()
+      return uid && !existingIds.has(uid)
+    })
+
+    if (additions.length === 0) {
+      showToast('All selected users are already members.', 'info')
+      setMemberDraft([])
+      return
+    }
+
+    const joined = readArray('joinedClassrooms')
+    const calendarEvents = readArray('calendarEvents')
+    const notifications = readArray('notifications')
+
+    const nextMembers = [
+      ...members,
+      ...additions.map((item) => ({
+        userId: item.id,
+        userName: item.name,
+        role: 'member',
+        avatar: item.avatar,
+        joinedAt: new Date().toISOString(),
+      })),
+    ]
+
+    const nextJoined = [...joined]
+    const nextCalendar = [...calendarEvents]
+    const nextNotifications = [...notifications]
+
+    additions.forEach((item) => {
+      const uid = item.id?.toString()
+      if (!uid) return
+
+      const hasJoined = nextJoined.some((entry) => (
+        entry?.classroomId?.toString() === id?.toString() &&
+        entry?.userId?.toString() === uid
+      ))
+      if (!hasJoined) {
+        nextJoined.push({
+          classroomId: id,
+          userId: uid,
+          joinedAt: new Date().toISOString(),
+        })
+      }
+
+      nextCalendar.unshift({
+        id: Date.now().toString() + uid,
+        userId: uid,
+        title: `Joined: ${classroom?.name || 'Classroom'}`,
+        category: 'Classroom Session',
+        date: new Date().toLocaleDateString('en-GB'),
+        startTime: null,
+        endTime: null,
+        description: `You were added to '${classroom?.name || 'Classroom'}' for ${classroom?.module || 'your module'}.`,
+        status: 'upcoming',
+        isCompleted: false,
+        relatedClassroomId: id,
+        createdAt: new Date().toISOString(),
+      })
+
+      nextNotifications.unshift({
+        id: Date.now().toString() + uid + Math.random().toString(36).slice(2),
+        userId: uid,
+        title: 'Added to Classroom',
+        message: `${currentUser?.fullName || currentUser?.name || 'Owner'} added you to '${classroom?.name || 'a classroom'}'.`,
+        type: 'classroom',
+        isRead: false,
+        link: `/classrooms/${id}`,
+        createdAt: new Date().toISOString(),
+      })
+    })
+
+    try { localStorage.setItem('joinedClassrooms', JSON.stringify(nextJoined)) } catch {}
+    try { localStorage.setItem('calendarEvents', JSON.stringify(nextCalendar)) } catch {}
+    try { localStorage.setItem('notifications', JSON.stringify(nextNotifications)) } catch {}
+
+    saveMembers(nextMembers)
+    addActivity(currentUser?.fullName || currentUser?.name, `added ${additions.length} member${additions.length > 1 ? 's' : ''} to the classroom`, currentUser?.avatar)
+    setMemberDraft([])
+    showToast(`${additions.length} member${additions.length > 1 ? 's' : ''} added successfully.`, 'success')
   }
 
   const postDiscussion = () => {
@@ -557,6 +723,17 @@ export function ClassroomDetail() {
     } catch {
       setSessions([])
     }
+    setEditingSession(null)
+  }
+
+  const openCreateSessionModal = () => {
+    setEditingSession(null)
+    setIsScheduleModalOpen(true)
+  }
+
+  const openEditSessionModal = (session) => {
+    setEditingSession(session)
+    setIsScheduleModalOpen(true)
   }
 
   const handleDeleteSession = (sessionId) => {
@@ -670,6 +847,20 @@ export function ClassroomDetail() {
                   </div>
                 ))}
               </div>
+
+              {isOwner && (
+                <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">Add Members</h3>
+                  <UserParticipantSelector
+                    label="Search users to add"
+                    participants={memberDraft}
+                    onChange={setMemberDraft}
+                  />
+                  <div className="flex justify-end mt-3">
+                    <Button onClick={addMembersToClassroom}>Add Selected Members</Button>
+                  </div>
+                </div>
+              )}
 
               {isOwner && (
                 <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
@@ -883,7 +1074,7 @@ export function ClassroomDetail() {
                 {isMember && (
                   <button
                     onClick={() => {
-                      setIsScheduleModalOpen(true)
+                      openCreateSessionModal()
                     }}
                     className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
                   >
@@ -933,6 +1124,16 @@ export function ClassroomDetail() {
                           <Video className="h-4 w-4" />
                           Join Session
                         </button>
+
+                        {canEditSession(session) && (
+                          <button
+                            onClick={() => openEditSessionModal(session)}
+                            className="flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-medium transition-colors"
+                          >
+                            <Edit2 className="h-4 w-4" />
+                            Edit Session
+                          </button>
+                        )}
 
                         {isOwner && (
                           <>
@@ -990,7 +1191,7 @@ export function ClassroomDetail() {
                   {isMember && (
                     <button
                       onClick={() => {
-                        setIsScheduleModalOpen(true)
+                        openCreateSessionModal()
                       }}
                       className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
                     >
@@ -1032,11 +1233,14 @@ export function ClassroomDetail() {
 
       <ScheduleSessionModal
         isOpen={isScheduleModalOpen}
-        onClose={() => setIsScheduleModalOpen(false)}
+        onClose={() => {
+          setIsScheduleModalOpen(false)
+          setEditingSession(null)
+        }}
         onSuccess={handleSessionCreated}
         classroomId={classroom?.id || classroom?._id}
         currentUser={currentUser}
-        initialSession={null}
+        initialSession={editingSession}
       />
     </div>
   )

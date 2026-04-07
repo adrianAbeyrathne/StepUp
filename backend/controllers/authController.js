@@ -401,3 +401,38 @@ exports.importLegacyUsers = async (req, res, next) => {
     next(error);
   }
 };
+
+/**
+ * @desc    Get lightweight user list for development login hints
+ * @route   GET /api/auth/dev/users
+ * @access  Public (development only)
+ */
+exports.getDevUsers = async (req, res, next) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({
+      success: false,
+      message: 'Not available in production'
+    });
+  }
+
+  try {
+    const users = await User.find({})
+      .select('name email role trustScore')
+      .sort({ createdAt: -1 })
+      .limit(300);
+
+    return res.json({
+      success: true,
+      data: users.map((user) => ({
+        id: user._id,
+        name: user.name,
+        fullName: user.name,
+        email: user.email,
+        role: user.role,
+        trustScore: user.trustScore
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -7,7 +7,8 @@ const {
   updateProfile,
   forgotPassword,
   resetPassword,
-  importLegacyUsers
+  importLegacyUsers,
+  getDevUsers
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -17,6 +18,7 @@ router.post('/login', login);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
 router.post('/import-legacy-users', importLegacyUsers);
+router.get('/dev/users', getDevUsers);
 
 router.post('/dev/reset-password', async (req, res) => {
   if (process.env.NODE_ENV === 'production') {

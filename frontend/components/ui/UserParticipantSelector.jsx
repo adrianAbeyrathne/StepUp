@@ -77,6 +77,7 @@ export function UserParticipantSelector({ participants = [], onChange, label = '
       id: uid,
       name: userNameOf(user),
       role: userRoleOf(user),
+      email: user?.email || '',
     }]
     if (onChange) onChange(updated)
     setSearch('')

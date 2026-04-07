@@ -1,11 +1,25 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BookOpen, Lock, Plus, Search, Unlock, X } from 'lucide-react'
+import { BookOpen, Check, Lock, Plus, Search, Unlock, User, X } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { ClassroomCard } from '../components/classrooms/ClassroomCard'
 import { CreateClassroomModal } from '../components/classrooms/CreateClassroomModal'
+import { showToast } from '../components/ui/Toast'
+import { useAuth } from '../context/AuthContext'
 import { mockClassrooms } from '../data/mockData'
-import { getClassroomUpdateEventName } from '../utils/classroomCollaboration'
+import {
+  getClassroomUpdateEventName,
+  respondToInvitation,
+} from '../utils/classroomCollaboration'
+
+function readArray(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
 
 function normalizeClassroom(item) {
   if (!item || typeof item !== 'object' || !item.id) return null
@@ -31,52 +45,108 @@ function normalizeClassroom(item) {
   }
 }
 
+function getOwnerName(classroom) {
+  return classroom?.ownerName || classroom?.owner || 'Unknown Owner'
+}
+
+function getAllClassrooms() {
+  try {
+    const created = readArray('createdClassrooms')
+    const mock = Array.isArray(mockClassrooms) ? mockClassrooms : []
+    return [...created, ...mock].filter((c) => c && typeof c === 'object' && c.name)
+  } catch {
+    return Array.isArray(mockClassrooms) ? mockClassrooms : []
+  }
+}
+
 export function ClassroomsPage() {
+  const { currentUser } = useAuth()
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [allClassrooms, setAllClassrooms] = useState([])
   const [searchTerm, setSearchTerm] = useState('')
   const [privacyFilter, setPrivacyFilter] = useState('all')
+  const [pendingInvitations, setPendingInvitations] = useState([])
 
-  const loadClassrooms = () => {
-    try {
-      let created = []
-      try {
-        const raw = localStorage.getItem('createdClassrooms')
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          created = Array.isArray(parsed) ? parsed : []
-        }
-      } catch {
-        created = []
-      }
+  const refresh = () => {
+    const normalized = getAllClassrooms().map(normalizeClassroom).filter(Boolean)
+    setAllClassrooms(normalized)
 
-      const mock = Array.isArray(mockClassrooms) ? mockClassrooms : []
-
-      return [...created, ...mock].filter((c) => c && typeof c === 'object' && c.name)
-    } catch {
-      return Array.isArray(mockClassrooms) ? mockClassrooms : []
-    }
+    const userId = currentUser?.id?.toString()
+    const invites = readArray('classroomInvitations')
+      .filter((inv) => inv?.invitedUserId?.toString() === userId && inv?.status === 'pending')
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    setPendingInvitations(invites)
   }
 
   useEffect(() => {
-    const refresh = () => {
-      setAllClassrooms(loadClassrooms().map(normalizeClassroom).filter(Boolean))
-    }
-
     refresh()
     const eventName = getClassroomUpdateEventName()
     window.addEventListener(eventName, refresh)
     window.addEventListener('storage', refresh)
+    window.addEventListener('focus', refresh)
     return () => {
       window.removeEventListener(eventName, refresh)
       window.removeEventListener('storage', refresh)
+      window.removeEventListener('focus', refresh)
     }
-  }, [])
+  }, [currentUser?.id])
 
-  const handleCreateSuccess = () => {
-    setAllClassrooms(loadClassrooms().map(normalizeClassroom).filter(Boolean))
-    setIsCreateModalOpen(false)
+  const joinedClassroomSet = useMemo(() => {
+    const uid = currentUser?.id?.toString()
+    const joined = readArray('joinedClassrooms')
+    return new Set(
+      joined
+        .filter((item) => item?.userId?.toString() === uid)
+        .map((item) => item?.classroomId?.toString()),
+    )
+  }, [currentUser?.id, allClassrooms.length, pendingInvitations.length])
+
+  const pendingInvitationClassroomSet = useMemo(() => {
+    return new Set(pendingInvitations.map((inv) => inv?.classroomId?.toString()))
+  }, [pendingInvitations])
+
+  const matchesSearch = (classroom) => {
+    const text = searchTerm.trim().toLowerCase()
+    if (!text) return true
+    const name = (classroom.name || '').toLowerCase()
+    const module = (classroom.module || '').toLowerCase()
+    return name.includes(text) || module.includes(text)
   }
+
+  const matchesPrivacy = (classroom) => {
+    if (privacyFilter === 'all') return true
+    return classroom.privacy === privacyFilter
+  }
+
+  const myClassrooms = useMemo(() => {
+    const uid = currentUser?.id?.toString()
+    const userName = (currentUser?.fullName || currentUser?.name || '').toLowerCase()
+    return allClassrooms.filter((classroom) => {
+      const ownerMatch = (
+        classroom?.ownerId?.toString() === uid ||
+        getOwnerName(classroom).toLowerCase() === userName
+      )
+      const joinedMatch = joinedClassroomSet.has(classroom?.id?.toString())
+      return (ownerMatch || joinedMatch) && matchesSearch(classroom) && matchesPrivacy(classroom)
+    })
+  }, [allClassrooms, currentUser?.id, currentUser?.fullName, currentUser?.name, joinedClassroomSet, searchTerm, privacyFilter])
+
+  const sharedClassrooms = useMemo(() => {
+    const uid = currentUser?.id?.toString()
+    const userName = (currentUser?.fullName || currentUser?.name || '').toLowerCase()
+
+    return allClassrooms.filter((classroom) => {
+      const isOwner = (
+        classroom?.ownerId?.toString() === uid ||
+        getOwnerName(classroom).toLowerCase() === userName
+      )
+      const isJoined = joinedClassroomSet.has(classroom?.id?.toString())
+      const isInvited = pendingInvitationClassroomSet.has(classroom?.id?.toString())
+      const isShared = classroom.privacy === 'shared'
+
+      return !isOwner && !isJoined && !isInvited && isShared && matchesSearch(classroom) && matchesPrivacy(classroom)
+    })
+  }, [allClassrooms, currentUser?.id, currentUser?.fullName, currentUser?.name, joinedClassroomSet, pendingInvitationClassroomSet, searchTerm, privacyFilter])
 
   const stats = useMemo(() => {
     const total = allClassrooms.length
@@ -85,18 +155,32 @@ export function ClassroomsPage() {
     return { total, shared, privateCount }
   }, [allClassrooms])
 
-  const filteredClassrooms = useMemo(() => {
-    const text = searchTerm.trim().toLowerCase()
+  const handleCreateSuccess = () => {
+    refresh()
+    setIsCreateModalOpen(false)
+  }
 
-    return allClassrooms.filter((classroom) => {
-      if (privacyFilter !== 'all' && classroom.privacy !== privacyFilter) return false
-      if (!text) return true
-
-      const name = (classroom.name || '').toLowerCase()
-      const module = (classroom.module || '').toLowerCase()
-      return name.includes(text) || module.includes(text)
+  const handleInvitationAction = (invitation, decision) => {
+    const result = respondToInvitation({
+      classroom: { id: invitation.classroomId },
+      user: currentUser,
+      decision,
+      invitationId: invitation.id,
     })
-  }, [allClassrooms, privacyFilter, searchTerm])
+
+    if (!result.ok) {
+      showToast('Unable to update invitation response.', 'error')
+      return
+    }
+
+    if (decision === 'accept') {
+      showToast(`You joined ${invitation.classroomName}! Added to your calendar.`, 'success')
+    } else {
+      showToast('Invitation declined.', 'info')
+    }
+
+    refresh()
+  }
 
   return (
     <div className="space-y-6">
@@ -158,49 +242,18 @@ export function ClassroomsPage() {
               </button>
             ))}
           </div>
-
-          <p className="text-sm text-gray-600 dark:text-gray-400">Showing {filteredClassrooms.length} of {allClassrooms.length} classrooms</p>
         </div>
       </div>
 
-      <AnimatePresence mode="wait">
-        {allClassrooms.length === 0 ? (
-          <motion.div
-            key="empty"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="text-center py-16 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700"
-          >
-            <div className="flex justify-center mb-4">
-              <div className="p-4 bg-primary-50 dark:bg-primary-900/20 rounded-full">
-                <BookOpen className="h-10 w-10 text-primary-400" />
-              </div>
-            </div>
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">No Classrooms Yet</h3>
-            <Button className="mt-6" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setIsCreateModalOpen(true)}>
-              Create Your First Classroom
-            </Button>
-          </motion.div>
-        ) : filteredClassrooms.length === 0 ? (
-          <motion.div
-            key="no-results"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="text-center py-12 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700"
-          >
-            <p className="text-gray-600 dark:text-gray-400">No classrooms match your search/filter.</p>
-          </motion.div>
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold text-gray-900 dark:text-white">My Classrooms</h2>
+        {myClassrooms.length === 0 ? (
+          <div className="text-center py-10 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
+            <p className="text-gray-600 dark:text-gray-400">No joined or owned classrooms yet.</p>
+          </div>
         ) : (
-          <motion.div
-            key="grid"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
-          >
-            {filteredClassrooms.map((classroom, index) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {myClassrooms.map((classroom, index) => (
               <motion.div
                 key={classroom.id || index}
                 initial={{ opacity: 0, y: 16 }}
@@ -209,13 +262,94 @@ export function ClassroomsPage() {
               >
                 <ClassroomCard
                   classroom={classroom}
-                  onActionComplete={() => setAllClassrooms(loadClassrooms().map(normalizeClassroom).filter(Boolean))}
+                  onActionComplete={refresh}
                 />
               </motion.div>
             ))}
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Pending Invitations</h2>
+        <AnimatePresence>
+          {pendingInvitations.length === 0 ? (
+            <motion.div
+              key="empty-invites"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="text-center py-10 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700"
+            >
+              <p className="text-gray-600 dark:text-gray-400">No pending invitations.</p>
+            </motion.div>
+          ) : (
+            pendingInvitations.map((invitation) => (
+              <motion.div
+                key={invitation.id}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -14 }}
+                className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div>
+                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{invitation.classroomName}</h3>
+                    <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{invitation.classroomModule}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-2 inline-flex items-center gap-1">
+                      <User className="h-4 w-4" />
+                      Invited by {invitation.invitedByName}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 min-w-[220px]">
+                    <Button
+                      className="w-full bg-emerald-600 hover:bg-emerald-700"
+                      onClick={() => handleInvitationAction(invitation, 'accept')}
+                      leftIcon={<Check className="h-4 w-4" />}
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      className="w-full border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-700 dark:text-red-300"
+                      variant="secondary"
+                      onClick={() => handleInvitationAction(invitation, 'reject')}
+                      leftIcon={<X className="h-4 w-4" />}
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </div>
+              </motion.div>
+            ))
+          )}
+        </AnimatePresence>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Shared Classrooms</h2>
+        {sharedClassrooms.length === 0 ? (
+          <div className="text-center py-10 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
+            <p className="text-gray-600 dark:text-gray-400">No shared classrooms available.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {sharedClassrooms.map((classroom, index) => (
+              <motion.div
+                key={classroom.id || index}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.04 }}
+              >
+                <ClassroomCard
+                  classroom={classroom}
+                  onActionComplete={refresh}
+                />
+              </motion.div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <CreateClassroomModal
         isOpen={isCreateModalOpen}
@@ -225,4 +359,3 @@ export function ClassroomsPage() {
     </div>
   )
 }
-

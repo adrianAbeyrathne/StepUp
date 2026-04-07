@@ -1,46 +1,43 @@
 const mongoose = require('mongoose');
 
-const CalendarEventSchema = new mongoose.Schema({
+const calendarEventSchema = new mongoose.Schema({
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'User ID is required']
   },
   title: {
     type: String,
-    required: [true, 'Please provide a title'],
+    required: [true, 'Title is required'],
     trim: true,
     maxlength: [200, 'Title cannot exceed 200 characters']
   },
+  // Keep category flexible for backward compatibility with legacy/local values.
   category: {
     type: String,
-    required: [true, 'Please provide a category'],
-    enum: {
-      values: ['My Sessions', 'Classroom Session', 'Tutor Session', 'Reminder'],
-      message: '{VALUE} is not a valid category'
-    }
+    required: [true, 'Category is required'],
+    default: 'Classroom Sessions',
+    trim: true
   },
   date: {
     type: Date,
-    required: [true, 'Please provide a date']
+    required: [true, 'Date is required']
   },
   startTime: {
-    type: String
-    // stored as "10:30 AM"
-    // null for Reminder category
+    type: String,
+    default: null
   },
   endTime: {
-    type: String
-    // stored as "12:00 PM"
-    // null for Reminder category
+    type: String,
+    default: null
   },
   duration: {
-    type: Number
-    // in minutes, auto-calculated
-    // null for Reminder category
+    type: Number,
+    default: null
   },
   description: {
     type: String,
+    default: '',
     trim: true,
     maxlength: [1000, 'Description cannot exceed 1000 characters']
   },
@@ -50,12 +47,14 @@ const CalendarEventSchema = new mongoose.Schema({
   }],
   reminder: {
     type: String,
-    enum: ['None', '15 min', '30 min', '1 hour', '1 day'],
     default: 'None'
+  },
+  reminderMinutes: {
+    type: Number,
+    default: 15
   },
   repeat: {
     type: String,
-    enum: ['Does not repeat', 'Daily', 'Weekly', 'Monthly'],
     default: 'Does not repeat'
   },
   status: {
@@ -68,43 +67,27 @@ const CalendarEventSchema = new mongoose.Schema({
     default: false
   },
   completedAt: {
-    type: Date
-  },
-  relatedSessionId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'ClassroomSession'
+    type: Date,
+    default: null
   },
   relatedClassroomId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Classroom'
   },
+  relatedSessionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'ClassroomSession'
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  },
-  updatedAt: {
-    type: Date,
-    default: Date.now
+    default: null
   }
-});
+}, { timestamps: true });
 
-// Update updatedAt on save
-CalendarEventSchema.pre('save', function(next) {
-  this.updatedAt = Date.now();
-  next();
-});
+calendarEventSchema.index({ userId: 1, date: 1 });
+calendarEventSchema.index({ userId: 1, status: 1 });
+calendarEventSchema.index({ relatedClassroomId: 1 });
+calendarEventSchema.index({ relatedSessionId: 1 });
 
-// Indexes
-CalendarEventSchema.index({ userId: 1 });
-CalendarEventSchema.index({ date: 1 });
-CalendarEventSchema.index({ category: 1 });
-CalendarEventSchema.index({ status: 1 });
-CalendarEventSchema.index({ userId: 1, date: 1, category: 1 });
-CalendarEventSchema.index({ userId: 1, status: 1 });
-
-module.exports = mongoose.model('CalendarEvent', CalendarEventSchema);
+module.exports = mongoose.model('CalendarEvent', calendarEventSchema);

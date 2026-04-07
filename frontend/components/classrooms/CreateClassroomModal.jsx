@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
 import { createInvitations } from '../../utils/classroomCollaboration'
+import { Avatar } from '../ui/Avatar'
 
 function appendNotifications(items) {
   if (!items.length) return
@@ -94,7 +95,8 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
       const currentId = currentUser?.id?.toString()
       return users.filter((user) => {
         const isSelf = currentId && user?.id?.toString() === currentId
-        return !isSelf && user?.id
+        const isStudent = (user?.role || '').toLowerCase() === 'student'
+        return !isSelf && isStudent && user?.id
       })
     } catch {
       return []
@@ -106,9 +108,12 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
 
   const filteredInvitees = availableInvitees.filter((user) => {
     if (!shouldShowInviteResults) return false
+    if (selectedInvitees.includes(user.id)) return false
     const label = `${user?.fullName || user?.name || ''} ${user?.email || ''}`.toLowerCase()
     return label.includes(inviteQuery)
   })
+
+  const selectedInviteeUsers = availableInvitees.filter((user) => selectedInvitees.includes(user.id))
 
   const nameValid = touched.name && !validateName(values.name)
 
@@ -408,10 +413,10 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Invite People</label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Invite Members</label>
           <input
             type="text"
-            placeholder="Search people by name or email"
+            placeholder="Search students by name..."
             value={inviteSearch}
             onChange={(e) => setInviteSearch(e.target.value)}
             className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
@@ -419,31 +424,56 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
           {shouldShowInviteResults && (
             <div className="mt-2 max-h-36 overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-lg">
               {filteredInvitees.length === 0 ? (
-                <p className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">No people found.</p>
+                <p className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">No students found.</p>
               ) : (
                 filteredInvitees.map((person) => {
-                  const checked = selectedInvitees.includes(person.id)
                   return (
-                    <label key={person.id} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          setSelectedInvitees((prev) => {
-                            if (e.target.checked) return [...new Set([...prev, person.id])]
-                            return prev.filter((id) => id !== person.id)
-                          })
-                        }}
-                      />
-                      <span className="text-gray-900 dark:text-white">{person.fullName || person.name}</span>
-                      <span className="text-xs text-gray-500">{person.email}</span>
-                    </label>
+                    <button
+                      type="button"
+                      key={person.id}
+                      onClick={() => {
+                        setSelectedInvitees((prev) => [...new Set([...prev, person.id])])
+                        setInviteSearch('')
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Avatar name={person.fullName || person.name} src={person.avatar} size="sm" />
+                        <span className="text-gray-900 dark:text-white truncate">{person.fullName || person.name}</span>
+                      </span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">Student</span>
+                    </button>
                   )
                 })
               )}
             </div>
           )}
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Selected: {selectedInvitees.length}</p>
+
+          <div className="mt-3">
+            <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Invited Members (optional)</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Invited students will receive an invitation to join this classroom</p>
+
+            {selectedInviteeUsers.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {selectedInviteeUsers.map((user) => (
+                  <span
+                    key={user.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                  >
+                    {user.fullName || user.name}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedInvitees((prev) => prev.filter((id) => id !== user.id))}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">No invited members selected.</p>
+            )}
+          </div>
         </div>
 
         <div>
