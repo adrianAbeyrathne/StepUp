@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { GraduationCap, Mail, Lock, Eye, EyeOff } from 'lucide-react'
 import { Button } from '../components/ui/Button'
@@ -13,6 +13,43 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [errors, setErrors] = useState({})
+  const [accountHints, setAccountHints] = useState([])
+
+  useEffect(() => {
+    const readHints = () => {
+      try {
+        const storedHints = JSON.parse(localStorage.getItem('stepupAccountHints') || '[]')
+        const users = JSON.parse(localStorage.getItem('registeredUsers') || '[]')
+
+        const hintEmails = Array.isArray(storedHints)
+          ? storedHints.map((item) => String(item || '').trim().toLowerCase()).filter(Boolean)
+          : []
+
+        const userEmails = Array.isArray(users)
+          ? users.map((user) => String(user?.email || '').trim().toLowerCase()).filter(Boolean)
+          : []
+
+        const merged = [...new Set([...hintEmails, ...userEmails])]
+        setAccountHints(merged.slice(0, 20))
+      } catch {
+        setAccountHints([])
+      }
+    }
+
+    readHints()
+    window.addEventListener('focus', readHints)
+    window.addEventListener('storage', readHints)
+    return () => {
+      window.removeEventListener('focus', readHints)
+      window.removeEventListener('storage', readHints)
+    }
+  }, [])
+
+  const filteredHints = useMemo(() => {
+    const query = String(email || '').trim().toLowerCase()
+    if (!query) return accountHints
+    return accountHints.filter((item) => item.includes(query))
+  }, [accountHints, email])
 
   const validateEmail = (email) => {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
@@ -194,6 +231,7 @@ export function LoginPage() {
                   onChange={handleEmailChange}
                   placeholder="you@university.lk"
                   autoComplete="username"
+                  list="stepup-login-accounts"
                   inputMode="email"
                   spellCheck={false}
                   className={`w-full pl-10 pr-4 py-2 rounded-lg border ${
@@ -202,6 +240,11 @@ export function LoginPage() {
                       : 'border-gray-300 dark:border-gray-600 focus:ring-primary-500'
                   } bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 transition-colors`}
                 />
+                <datalist id="stepup-login-accounts">
+                  {filteredHints.map((hint) => (
+                    <option key={hint} value={hint} />
+                  ))}
+                </datalist>
               </div>
               {errors.email && (
                 <p className="mt-1 text-sm text-red-500">{errors.email}</p>

@@ -1,40 +1,65 @@
-import { addCalendarEventForUsers, addNotificationToUsers } from './notificationHelper'
-
-export const CLASSROOM_COLLAB_KEYS = {
-  members: 'classroomMembersByClassroom',
-  requests: 'classroomJoinRequestsByClassroom',
-  sessions: 'classroomSessions',
-}
-
 const CLASSROOM_UPDATE_EVENT = 'stepup-classrooms-updated'
 
-function readJSON(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw)
-    return parsed ?? fallback
-  } catch {
-    return fallback
-  }
+const KEYS = {
+  invitations: 'classroomInvitations',
+  joinRequests: 'classroomJoinRequests',
+  joinedClassrooms: 'joinedClassrooms',
+  members: 'classroomMembersByClassroom',
+  notifications: 'notifications',
+  calendarEvents: 'calendarEvents',
+  invitedByUser: 'invitedClassroomsByUser',
 }
 
-function writeJSON(key, value) {
-  localStorage.setItem(key, JSON.stringify(value))
-}
-
-function readMap(key) {
-  const map = readJSON(key, {})
-  return map && typeof map === 'object' ? map : {}
-}
-
-function writeMap(key, value) {
-  writeJSON(key, value)
+function createId() {
+  return Date.now().toString() + Math.random().toString(36).slice(2)
 }
 
 function readArray(key) {
-  const list = readJSON(key, [])
-  return Array.isArray(list) ? list : []
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeArray(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.isArray(value) ? value : []))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function readMap(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '{}')
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeMap(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value && typeof value === 'object' ? value : {}))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function appendNotifications(items) {
+  if (!Array.isArray(items) || !items.length) return
+  const current = readArray(KEYS.notifications)
+  writeArray(KEYS.notifications, [...items, ...current])
+}
+
+function appendCalendarEvents(items) {
+  if (!Array.isArray(items) || !items.length) return
+  const current = readArray(KEYS.calendarEvents)
+  writeArray(KEYS.calendarEvents, [...items, ...current])
 }
 
 function emitClassroomUpdate(detail = {}) {
@@ -43,8 +68,138 @@ function emitClassroomUpdate(detail = {}) {
       detail: { at: Date.now(), ...detail },
     }))
   } catch {
-    // noop
+    // no-op
   }
+}
+
+function ensureMember(classroomId, user) {
+  if (!classroomId || !user?.id) return false
+
+  const map = readMap(KEYS.members)
+  const existing = Array.isArray(map[classroomId]) ? map[classroomId] : []
+  const already = existing.some((member) => member?.userId?.toString() === user.id?.toString())
+  if (already) return false
+
+  map[classroomId] = [
+    ...existing,
+    {
+      userId: user.id,
+      userName: user.fullName || user.name || user.userName || 'Student',
+      role: 'member',
+      avatar: user.avatar,
+      joinedAt: new Date().toISOString(),
+    },
+  ]
+  writeMap(KEYS.members, map)
+  return true
+}
+
+function ensureJoinedClassroom(classroomId, userId) {
+  if (!classroomId || !userId) return false
+  const existing = readArray(KEYS.joinedClassrooms)
+  const already = existing.some((item) => (
+    item?.classroomId?.toString() === classroomId?.toString() &&
+    item?.userId?.toString() === userId?.toString()
+  ))
+  if (already) return false
+
+  const next = [
+    ...existing,
+    {
+      classroomId,
+      userId,
+      joinedAt: new Date().toISOString(),
+    },
+  ]
+  writeArray(KEYS.joinedClassrooms, next)
+  return true
+}
+
+function setInvitedStatus(userId, classroom, status = 'invited') {
+  if (!userId || !classroom?.id) return
+  const map = readMap(KEYS.invitedByUser)
+  const list = Array.isArray(map[userId]) ? map[userId] : []
+  const filtered = list.filter((entry) => entry?.classroomId?.toString() !== classroom.id?.toString())
+
+  filtered.push({
+    classroomId: classroom.id,
+    classroomName: classroom.name || 'Classroom',
+    classroomModule: classroom.module || 'Unknown Module',
+    status,
+    updatedAt: new Date().toISOString(),
+  })
+
+  map[userId] = filtered
+  writeMap(KEYS.invitedByUser, map)
+}
+
+function markInvitedStatusResolved(userId, classroomId, status) {
+  if (!userId || !classroomId) return
+  const map = readMap(KEYS.invitedByUser)
+  const list = Array.isArray(map[userId]) ? map[userId] : []
+  map[userId] = list.map((entry) => {
+    if (entry?.classroomId?.toString() !== classroomId?.toString()) return entry
+    return {
+      ...entry,
+      status,
+      updatedAt: new Date().toISOString(),
+    }
+  })
+  writeMap(KEYS.invitedByUser, map)
+}
+
+function toDisplayDate(dateInput) {
+  try {
+    return new Date(dateInput || Date.now()).toLocaleDateString('en-GB')
+  } catch {
+    return new Date().toLocaleDateString('en-GB')
+  }
+}
+
+function createInvitationAcceptedCalendarEvent(invitation, userId) {
+  return {
+    id: Date.now().toString() + userId,
+    userId,
+    title: `Joined: ${invitation.classroomName}`,
+    category: 'Classroom Session',
+    date: toDisplayDate(new Date()),
+    startTime: null,
+    endTime: null,
+    description: `You accepted an invitation to join '${invitation.classroomName}' for ${invitation.classroomModule}. Invited by ${invitation.invitedByName}.`,
+    status: 'upcoming',
+    isCompleted: false,
+    relatedClassroomId: invitation.classroomId,
+    createdAt: new Date().toISOString(),
+  }
+}
+
+function createJoinApprovedCalendarEvent(request, userId) {
+  return {
+    id: Date.now().toString() + userId,
+    userId,
+    title: `Joined: ${request.classroomName}`,
+    category: 'Classroom Session',
+    date: toDisplayDate(new Date()),
+    startTime: null,
+    endTime: null,
+    description: `Your request to join '${request.classroomName}' was approved by ${request.ownerName}.`,
+    status: 'upcoming',
+    isCompleted: false,
+    relatedClassroomId: request.classroomId,
+    createdAt: new Date().toISOString(),
+  }
+}
+
+function findInvitation({ classroomId, userId, invitationId }) {
+  const invitations = readArray(KEYS.invitations)
+  return invitations.find((inv) => {
+    if (invitationId && inv?.id?.toString() === invitationId?.toString()) return true
+    return (
+      inv?.classroomId?.toString() === classroomId?.toString() &&
+      inv?.invitedUserId?.toString() === userId?.toString() &&
+      inv?.status === 'pending'
+    )
+  })
 }
 
 export function getClassroomUpdateEventName() {
@@ -52,250 +207,251 @@ export function getClassroomUpdateEventName() {
 }
 
 export function getPendingMembershipEntries(classroomId) {
-  const map = readMap(CLASSROOM_COLLAB_KEYS.requests)
-  const list = map[classroomId]
-  return Array.isArray(list) ? list : []
-}
+  const invitationEntries = readArray(KEYS.invitations)
+    .filter((inv) => inv?.classroomId?.toString() === classroomId?.toString())
+    .map((inv) => ({
+      id: inv.id,
+      classroomId: inv.classroomId,
+      userId: inv.invitedUserId,
+      userName: inv.invitedUserName,
+      invitedById: inv.invitedByUserId,
+      invitedByName: inv.invitedByName,
+      status: inv.status,
+      flowType: 'invitation',
+      createdAt: inv.createdAt,
+      respondedAt: inv.respondedAt,
+    }))
 
-export function setPendingMembershipEntries(classroomId, entries) {
-  const map = readMap(CLASSROOM_COLLAB_KEYS.requests)
-  map[classroomId] = Array.isArray(entries) ? entries : []
-  writeMap(CLASSROOM_COLLAB_KEYS.requests, map)
-  emitClassroomUpdate({ classroomId, source: 'requests' })
-  return map[classroomId]
-}
+  const requestEntries = readArray(KEYS.joinRequests)
+    .filter((req) => req?.classroomId?.toString() === classroomId?.toString())
+    .map((req) => ({
+      id: req.id,
+      classroomId: req.classroomId,
+      userId: req.requestedByUserId,
+      userName: req.requestedByName,
+      ownerId: req.ownerId,
+      ownerName: req.ownerName,
+      status: req.status,
+      flowType: 'join_request',
+      requestedDate: toDisplayDate(req.createdAt),
+      createdAt: req.createdAt,
+      respondedAt: req.respondedAt,
+    }))
 
-export function getClassroomMembers(classroomId, fallback = []) {
-  const map = readMap(CLASSROOM_COLLAB_KEYS.members)
-  if (Array.isArray(map[classroomId])) return map[classroomId]
-  return Array.isArray(fallback) ? fallback : []
-}
-
-export function setClassroomMembers(classroomId, members) {
-  const map = readMap(CLASSROOM_COLLAB_KEYS.members)
-  map[classroomId] = Array.isArray(members) ? members : []
-  writeMap(CLASSROOM_COLLAB_KEYS.members, map)
-  emitClassroomUpdate({ classroomId, source: 'members' })
-  return map[classroomId]
-}
-
-export function syncClassroomSessionsToCalendar(userIds, classroomId, classroomName = 'Classroom') {
-  const ids = [...new Set((Array.isArray(userIds) ? userIds : [userIds]).map((id) => id?.toString()).filter(Boolean))]
-  if (!ids.length) return 0
-
-  const sessions = readArray(CLASSROOM_COLLAB_KEYS.sessions)
-    .filter((session) => session?.classroomId?.toString() === classroomId?.toString())
-
-  if (!sessions.length) return 0
-
-  let added = 0
-  sessions.forEach((session) => {
-    const title = `Classroom Session: ${session?.title || classroomName}`
-    addCalendarEventForUsers(
-      ids,
-      title,
-      'Classroom Session',
-      session?.date,
-      session?.startTime || session?.time || '09:00 AM',
-      session?.endTime || '10:00 AM',
-      `Synced from '${classroomName}'`,
-      {
-        sourceType: 'classroom_session_sync',
-        relatedClassroomId: classroomId,
-        relatedSessionId: session?.id || null,
-      },
-    )
-    added += ids.length
-  })
-
-  emitClassroomUpdate({ classroomId, source: 'calendar-sync' })
-  return added
+  return [...invitationEntries, ...requestEntries]
 }
 
 export function createInvitations({ classroom, ownerUser, invitees = [] }) {
-  const classroomId = classroom?.id || classroom?._id
-  if (!classroomId || !invitees.length) return []
+  if (!classroom?.id || !Array.isArray(invitees) || invitees.length === 0) return []
 
-  const existing = getPendingMembershipEntries(classroomId)
-  const existingByUser = new Set(existing.map((entry) => entry?.userId?.toString()).filter(Boolean))
-
-  const ownerName = ownerUser?.fullName || ownerUser?.name || classroom?.ownerName || 'Classroom Owner'
-  const nextEntries = [...existing]
+  const ownerName = ownerUser?.fullName || ownerUser?.name || classroom.ownerName || 'Classroom Owner'
+  const ownerId = ownerUser?.id || classroom.ownerId || 'unknown'
+  const current = readArray(KEYS.invitations)
   const created = []
 
   invitees.forEach((invitee) => {
-    const userId = invitee?.id?.toString()
-    if (!userId || existingByUser.has(userId)) return
+    const invitedUserId = invitee?.id?.toString()
+    if (!invitedUserId) return
 
-    const entry = {
-      id: `inv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      classroomId,
-      userId,
-      userName: invitee?.fullName || invitee?.name || invitee?.email || 'Student',
-      flowType: 'invitation',
-      status: 'pending',
-      invitedAt: new Date().toISOString(),
-      invitedById: ownerUser?.id || classroom?.ownerId || null,
+    const duplicatePending = current.some((inv) => (
+      inv?.classroomId?.toString() === classroom.id?.toString() &&
+      inv?.invitedUserId?.toString() === invitedUserId &&
+      inv?.status === 'pending'
+    ))
+    if (duplicatePending) return
+
+    const invitation = {
+      id: createId(),
+      classroomId: classroom.id,
+      classroomName: classroom.name || 'Untitled Classroom',
+      classroomModule: classroom.module || 'Unknown Module',
+      invitedUserId,
+      invitedUserName: invitee?.fullName || invitee?.name || 'Student',
+      invitedByUserId: ownerId,
       invitedByName: ownerName,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      respondedAt: null,
     }
 
-    nextEntries.push(entry)
-    created.push(entry)
+    current.unshift(invitation)
+    created.push(invitation)
+    setInvitedStatus(invitedUserId, classroom, 'invited')
   })
 
   if (created.length > 0) {
-    setPendingMembershipEntries(classroomId, nextEntries)
+    writeArray(KEYS.invitations, current)
 
-    addNotificationToUsers(
-      created.map((entry) => entry.userId),
-      'Classroom Invitation',
-      `${ownerName} invited you to join '${classroom?.name || 'a classroom'}'.`,
-      'classroom',
-      `/classrooms/${classroomId}`,
-    )
+    const notifications = created.map((invitation) => ({
+      id: Date.now().toString() + invitation.invitedUserId,
+      userId: invitation.invitedUserId,
+      title: 'Classroom Invitation 🎓',
+      message: `${ownerName} invited you to join '${invitation.classroomName}' for ${invitation.classroomModule}. Accept or reject this invitation.`,
+      type: 'classroom_invite',
+      isRead: false,
+      link: '/classrooms',
+      classroomId: invitation.classroomId,
+      invitationId: invitation.id,
+      createdAt: new Date().toISOString(),
+    }))
+
+    appendNotifications(notifications)
+    emitClassroomUpdate({ classroomId: classroom.id, source: 'createInvitations' })
   }
 
   return created
 }
 
 export function createJoinRequest({ classroom, user }) {
-  const classroomId = classroom?.id || classroom?._id
-  if (!classroomId || !user?.id) return { ok: false, reason: 'invalid-user' }
+  if (!classroom?.id || !user?.id) return { ok: false, reason: 'invalid-user' }
 
-  const entries = getPendingMembershipEntries(classroomId)
-  const current = entries.find((entry) => entry?.userId?.toString() === user.id?.toString() && entry?.status === 'pending')
-  if (current) return { ok: false, reason: 'already-pending' }
+  const requests = readArray(KEYS.joinRequests)
+  const exists = requests.some((request) => (
+    request?.classroomId?.toString() === classroom.id?.toString() &&
+    request?.requestedByUserId?.toString() === user.id?.toString() &&
+    request?.status === 'pending'
+  ))
+
+  if (exists) return { ok: false, reason: 'already-pending' }
 
   const request = {
-    id: `jr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    classroomId,
-    userId: user.id,
-    userName: user.fullName || user.name || user.email || 'Student',
-    flowType: 'join_request',
+    id: createId(),
+    classroomId: classroom.id,
+    classroomName: classroom.name || 'Untitled Classroom',
+    requestedByUserId: user.id,
+    requestedByName: user.fullName || user.name || 'Student',
+    ownerId: classroom.ownerId || '',
+    ownerName: classroom.ownerName || classroom.owner || 'Classroom Owner',
     status: 'pending',
-    requestedAt: new Date().toISOString(),
-    requestedDate: new Date().toLocaleDateString('en-GB'),
+    createdAt: new Date().toISOString(),
+    respondedAt: null,
   }
 
-  setPendingMembershipEntries(classroomId, [request, ...entries])
+  writeArray(KEYS.joinRequests, [request, ...requests])
 
-  const ownerId = classroom?.ownerId
-  if (ownerId) {
-    addNotificationToUsers(
-      [ownerId],
-      'New Join Request',
-      `${request.userName} requested to join '${classroom?.name || 'your classroom'}'.`,
-      'join_request',
-      `/classrooms/${classroomId}`,
-    )
+  if (request.ownerId) {
+    appendNotifications([
+      {
+        id: createId(),
+        userId: request.ownerId,
+        title: 'New Join Request',
+        message: `${request.requestedByName} requested to join '${request.classroomName}'.`,
+        type: 'join_request',
+        isRead: false,
+        link: `/classrooms/${request.classroomId}`,
+        classroomId: request.classroomId,
+        joinRequestId: request.id,
+        createdAt: new Date().toISOString(),
+      },
+    ])
   }
 
+  emitClassroomUpdate({ classroomId: classroom.id, source: 'createJoinRequest' })
   return { ok: true, request }
 }
 
-export function respondToInvitation({ classroom, user, decision }) {
+export function respondToInvitation({ classroom, user, decision, invitationId }) {
   const classroomId = classroom?.id || classroom?._id
-  if (!classroomId || !user?.id) return { ok: false, reason: 'invalid-input' }
+  const userId = user?.id
+  if (!classroomId || !userId) return { ok: false, reason: 'invalid-input' }
 
-  const entries = getPendingMembershipEntries(classroomId)
-  const invitation = entries.find((entry) => (
-    entry?.flowType === 'invitation' &&
-    entry?.status === 'pending' &&
-    entry?.userId?.toString() === user.id?.toString()
-  ))
+  const target = findInvitation({ classroomId, userId, invitationId })
+  if (!target) return { ok: false, reason: 'not-found' }
 
-  if (!invitation) return { ok: false, reason: 'not-found' }
+  const invitations = readArray(KEYS.invitations)
+  const nextStatus = decision === 'accept' ? 'accepted' : 'rejected'
 
-  const nextEntries = entries.map((entry) => {
-    if (entry.id !== invitation.id) return entry
+  const updated = invitations.map((inv) => {
+    if (inv?.id?.toString() !== target.id?.toString()) return inv
     return {
-      ...entry,
-      status: decision === 'accept' ? 'accepted' : 'rejected',
+      ...inv,
+      status: nextStatus,
       respondedAt: new Date().toISOString(),
     }
   })
-  setPendingMembershipEntries(classroomId, nextEntries)
+  writeArray(KEYS.invitations, updated)
+  markInvitedStatusResolved(userId, classroomId, nextStatus)
 
-  const responderName = user.fullName || user.name || user.email || 'Student'
-  const ownerId = classroom?.ownerId || invitation?.invitedById
-  if (ownerId) {
-    addNotificationToUsers(
-      [ownerId],
-      'Invitation Response',
-      `${responderName} ${decision === 'accept' ? 'accepted' : 'rejected'} your classroom invitation for '${classroom?.name || 'classroom'}'.`,
-      decision === 'accept' ? 'join_approved' : 'join_rejected',
-      `/classrooms/${classroomId}`,
-    )
+  const responderName = user.fullName || user.name || 'Student'
+  const responseNotifications = [
+    {
+      id: createId(),
+      userId: target.invitedByUserId,
+      title: nextStatus === 'accepted' ? 'Invitation Accepted ✓' : 'Invitation Declined',
+      message:
+        nextStatus === 'accepted'
+          ? `${responderName} accepted your invitation to join '${target.classroomName}'!`
+          : `${responderName} declined your invitation to join '${target.classroomName}'.`,
+      type: nextStatus === 'accepted' ? 'join_approved' : 'join_rejected',
+      isRead: false,
+      link: `/classrooms/${target.classroomId}`,
+      createdAt: new Date().toISOString(),
+    },
+  ]
+
+  if (nextStatus === 'accepted') {
+    ensureJoinedClassroom(target.classroomId, userId)
+    ensureMember(target.classroomId, user)
+    appendCalendarEvents([createInvitationAcceptedCalendarEvent(target, userId)])
   }
 
-  if (decision === 'accept') {
-    const members = getClassroomMembers(classroomId)
-    const exists = members.some((item) => item?.userId?.toString() === user.id?.toString())
-    if (!exists) {
-      setClassroomMembers(classroomId, [
-        ...members,
-        {
-          userId: user.id,
-          userName: responderName,
-          role: 'member',
-          avatar: user.avatar,
-          joinedAt: new Date().toISOString(),
-        },
-      ])
-    }
+  appendNotifications(responseNotifications)
+  emitClassroomUpdate({ classroomId: classroomId, source: 'respondToInvitation' })
 
-    syncClassroomSessionsToCalendar([user.id], classroomId, classroom?.name)
-  }
-
-  return { ok: true, invitation }
+  return { ok: true, invitation: target, status: nextStatus }
 }
 
 export function resolveJoinRequest({ classroom, requestId, decision }) {
   const classroomId = classroom?.id || classroom?._id
   if (!classroomId || !requestId) return { ok: false, reason: 'invalid-input' }
 
-  const entries = getPendingMembershipEntries(classroomId)
-  const request = entries.find((entry) => entry?.id === requestId && entry?.flowType === 'join_request')
+  const requests = readArray(KEYS.joinRequests)
+  const request = requests.find((item) => (
+    item?.id?.toString() === requestId?.toString() &&
+    item?.classroomId?.toString() === classroomId?.toString()
+  ))
+
   if (!request) return { ok: false, reason: 'not-found' }
 
-  const nextEntries = entries.map((entry) => {
-    if (entry.id !== request.id) return entry
+  const approved = decision === 'approve'
+  const nextStatus = approved ? 'approved' : 'rejected'
+
+  const updated = requests.map((item) => {
+    if (item?.id?.toString() !== requestId?.toString()) return item
     return {
-      ...entry,
-      status: decision === 'approve' ? 'approved' : 'denied',
+      ...item,
+      status: nextStatus,
       respondedAt: new Date().toISOString(),
     }
   })
-  setPendingMembershipEntries(classroomId, nextEntries)
+  writeArray(KEYS.joinRequests, updated)
 
-  if (decision === 'approve') {
-    const members = getClassroomMembers(classroomId)
-    const exists = members.some((item) => item?.userId?.toString() === request.userId?.toString())
-    if (!exists) {
-      setClassroomMembers(classroomId, [
-        ...members,
-        {
-          userId: request.userId,
-          userName: request.userName,
-          role: 'member',
-          avatar: request.userAvatar,
-          joinedAt: new Date().toISOString(),
-        },
-      ])
-    }
-
-    syncClassroomSessionsToCalendar([request.userId], classroomId, classroom?.name)
+  if (approved) {
+    ensureJoinedClassroom(request.classroomId, request.requestedByUserId)
+    ensureMember(request.classroomId, {
+      id: request.requestedByUserId,
+      fullName: request.requestedByName,
+    })
+    appendCalendarEvents([createJoinApprovedCalendarEvent(request, request.requestedByUserId)])
   }
 
-  addNotificationToUsers(
-    [request.userId],
-    decision === 'approve' ? 'Join Request Approved' : 'Join Request Denied',
-    decision === 'approve'
-      ? `Your request to join '${classroom?.name || 'this classroom'}' was approved.`
-      : `Your request to join '${classroom?.name || 'this classroom'}' was denied.`,
-    decision === 'approve' ? 'join_approved' : 'join_rejected',
-    `/classrooms/${classroomId}`,
-  )
+  appendNotifications([
+    {
+      id: createId(),
+      userId: request.requestedByUserId,
+      title: approved ? 'Join Request Approved' : 'Join Request Rejected',
+      message: approved
+        ? `Your request to join '${request.classroomName}' was approved.`
+        : `Your request to join '${request.classroomName}' was rejected.`,
+      type: approved ? 'join_approved' : 'join_rejected',
+      isRead: false,
+      link: `/classrooms/${request.classroomId}`,
+      classroomId: request.classroomId,
+      joinRequestId: request.id,
+      createdAt: new Date().toISOString(),
+    },
+  ])
 
-  return { ok: true, request }
+  emitClassroomUpdate({ classroomId: classroomId, source: 'resolveJoinRequest' })
+  return { ok: true, request: { ...request, status: nextStatus } }
 }

@@ -3,6 +3,8 @@ const ClassroomMember = require('../models/ClassroomMember');
 const ClassroomMaterial = require('../models/ClassroomMaterial');
 const ClassroomDiscussion = require('../models/ClassroomDiscussion');
 const ClassroomSession = require('../models/ClassroomSession');
+const CalendarEvent = require('../models/CalendarEvent');
+const Notification = require('../models/Notification');
 const User = require('../models/User');
 const multer = require('multer');
 const path = require('path');
@@ -592,15 +594,40 @@ exports.approveRequest = async (req, res, next) => {
     membership.responseStatus = 'Approved';
     await membership.save();
 
-    // TODO: Send notification to user about approval
-    // This will be implemented in the notifications phase
+    const notification = await Notification.create({
+      userId,
+      title: 'Join Request Approved',
+      message: `Your request to join '${classroom.name}' was approved.`,
+      type: 'join_approved',
+      link: `/classrooms/${classroomId}`,
+      relatedId: classroom._id,
+      relatedType: 'classroom'
+    });
+
+    const calendarEvent = await CalendarEvent.create({
+      userId,
+      title: `Joined: ${classroom.name}`,
+      category: 'Classroom Sessions',
+      date: new Date(),
+      startTime: null,
+      endTime: null,
+      description: `Your request to join '${classroom.name}' was approved by the classroom owner.`,
+      status: 'upcoming',
+      isCompleted: false,
+      reminderMinutes: 15,
+      relatedClassroomId: classroom._id
+    });
 
     await membership.populate('userId', 'name email');
 
     res.json({
       success: true,
       message: 'Join request approved successfully',
-      data: membership
+      data: {
+        membership,
+        notification,
+        calendarEvent
+      }
     });
   } catch (error) {
     next(error);
@@ -1200,13 +1227,61 @@ exports.deleteDiscussion = async (req, res, next) => {
 exports.scheduleSession = async (req, res, next) => {
   try {
     const { id: classroomId } = req.params;
-    const { title, description, date, time, duration } = req.body;
+    const {
+      title,
+      description,
+      date,
+      time,
+      startTime,
+      endTime,
+      duration,
+      participants = []
+    } = req.body;
+
+    const normalizeDate = (value) => {
+      if (value instanceof Date) return value;
+      const raw = String(value || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        return new Date(`${raw}T12:00:00.000Z`);
+      }
+      const parsed = new Date(raw);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+    };
 
     // Validate required fields
-    if (!title || !date || !time || !duration) {
+    const resolvedStartTime = startTime || time;
+    if (!title || !date || !resolvedStartTime || !duration) {
       return res.status(400).json({
         success: false,
         message: 'Please provide title, date, time, and duration'
+      });
+    }
+
+    let resolvedEndTime = endTime;
+    if (!resolvedEndTime) {
+      const parsedDuration = Number(duration) || 0;
+      const match = String(resolvedStartTime).match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      if (match) {
+        const hour = Number(match[1]);
+        const minute = Number(match[2]);
+        const period = match[3].toUpperCase();
+        const hour24 = (hour % 12) + (period === 'PM' ? 12 : 0);
+        const total = hour24 * 60 + minute + parsedDuration;
+        const endHour24 = Math.floor(total / 60) % 24;
+        const endMin = total % 60;
+        const endPeriod = endHour24 >= 12 ? 'PM' : 'AM';
+        const endHour12 = endHour24 % 12 || 12;
+        resolvedEndTime = `${String(endHour12).padStart(2, '0')}:${String(endMin).padStart(2, '0')} ${endPeriod}`;
+      } else {
+        resolvedEndTime = resolvedStartTime;
+      }
+    }
+
+    const normalizedSessionDate = normalizeDate(date);
+    if (!normalizedSessionDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid session date'
       });
     }
 
@@ -1239,20 +1314,97 @@ exports.scheduleSession = async (req, res, next) => {
       scheduledBy: req.user._id,
       title,
       description,
-      date,
-      time,
-      duration
+      date: normalizedSessionDate,
+      startTime: resolvedStartTime,
+      endTime: resolvedEndTime,
+      duration,
+      participants
     });
 
-    // TODO: Send notification to all classroom members
-    // This will be implemented in the notifications phase
+    const activeMembers = await ClassroomMember.find({
+      classroomId,
+      status: 'Active'
+    }).select('userId');
+
+    const memberUserIds = activeMembers
+      .map((member) => member.userId?.toString())
+      .filter(Boolean);
+
+    const participantUserIds = (Array.isArray(participants) ? participants : [])
+      .map((participant) => {
+        if (participant && typeof participant === 'object') {
+          return participant.id || participant.userId || null;
+        }
+        return participant || null;
+      })
+      .map((value) => String(value || '').trim())
+      .filter((value) => /^[a-fA-F0-9]{24}$/.test(value));
+
+    const participantEmails = (Array.isArray(participants) ? participants : [])
+      .map((participant) => {
+        if (!participant || typeof participant !== 'object') return '';
+        return String(participant.email || '').trim().toLowerCase();
+      })
+      .filter(Boolean);
+
+    let participantIdsFromEmails = [];
+    if (participantEmails.length > 0) {
+      const usersByEmail = await User.find({ email: { $in: [...new Set(participantEmails)] } }).select('_id');
+      participantIdsFromEmails = usersByEmail.map((user) => user._id?.toString()).filter(Boolean);
+    }
+
+    const uniqueUserIds = [...new Set([
+      req.user._id.toString(),
+      ...memberUserIds,
+      ...participantUserIds,
+      ...participantIdsFromEmails
+    ])];
+
+    const sessionDateLabel = normalizedSessionDate.toLocaleDateString('en-GB');
+
+    const eventDocs = uniqueUserIds.map((memberUserId) => ({
+      userId: memberUserId,
+      title,
+      category: memberUserId === req.user._id.toString() ? 'My Sessions' : 'Classroom Sessions',
+      date: normalizedSessionDate,
+      startTime: resolvedStartTime,
+      endTime: resolvedEndTime,
+      description: description || `Session in ${classroom.name}`,
+      status: 'upcoming',
+      isCompleted: false,
+      reminderMinutes: 15,
+      relatedClassroomId: classroom._id,
+      relatedSessionId: session._id
+    }));
+
+    const notificationDocs = uniqueUserIds.map((memberUserId) => ({
+      userId: memberUserId,
+      title: 'New Classroom Session',
+      message: `A new session '${title}' is scheduled on ${sessionDateLabel} at ${resolvedStartTime} in '${classroom.name}'.`,
+      type: 'session',
+      link: `/classrooms/${classroomId}`,
+      relatedId: session._id,
+      relatedType: 'session'
+    }));
+
+    const createdCalendarEvents = eventDocs.length > 0
+      ? await CalendarEvent.insertMany(eventDocs)
+      : [];
+
+    const createdNotifications = notificationDocs.length > 0
+      ? await Notification.insertMany(notificationDocs)
+      : [];
 
     await session.populate('scheduledBy', 'name email');
 
     res.status(201).json({
       success: true,
       message: 'Session scheduled successfully. All members have been notified.',
-      data: session
+      data: {
+        session,
+        calendarEvents: createdCalendarEvents,
+        notifications: createdNotifications
+      }
     });
   } catch (error) {
     next(error);

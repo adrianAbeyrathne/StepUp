@@ -1,5 +1,5 @@
-﻿import { motion } from 'framer-motion'
-import { ArrowRight, Lock, Unlock, Users } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { ArrowRight, Crown, Lock, Unlock, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Badge } from '../ui/Badge'
 import { Avatar } from '../ui/Avatar'
@@ -8,9 +8,17 @@ import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
 import {
   createJoinRequest,
-  getPendingMembershipEntries,
   respondToInvitation,
 } from '../../utils/classroomCollaboration'
+
+function readArray(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
 
 function readMap(key) {
   try {
@@ -21,20 +29,8 @@ function readMap(key) {
   }
 }
 
-function writeMap(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // ignore storage errors
-  }
-}
-
 function getOwnerName(classroom) {
   return classroom?.ownerName || classroom?.owner || 'Unknown Owner'
-}
-
-function getOwnerId(classroom) {
-  return classroom?.ownerId || null
 }
 
 function normalizePrivacy(classroom) {
@@ -59,10 +55,9 @@ export function ClassroomCard({ classroom, onActionComplete }) {
 
   if (!classroom) return null
 
-  const user = currentUser || { id: '', fullName: '', name: '' }
+  const currentUserId = currentUser?.id?.toString()
   const privacy = normalizePrivacy(classroom)
   const ownerName = getOwnerName(classroom)
-  const ownerId = getOwnerId(classroom)
 
   const storedMembers = getClassroomMembers(classroom.id, Array.isArray(classroom.members) ? classroom.members : [])
   const memberCount =
@@ -74,30 +69,57 @@ export function ClassroomCard({ classroom, onActionComplete }) {
           ? classroom.members
           : 1
 
-  const isOwner = !!(ownerId && user?.id && ownerId === user.id) ||
-    ownerName.toLowerCase() === (user.fullName || user.name || '').toLowerCase()
+  const isOwner = classroom.ownerId === currentUserId ||
+    ownerName === currentUser?.fullName
 
-  const isMember = isOwner || storedMembers.some((member) => member?.userId === user?.id)
+  const isMember = (() => {
+    try {
+      const joined = JSON.parse(localStorage.getItem('joinedClassrooms') || '[]')
+      const joinedList = Array.isArray(joined) ? joined : []
+      return isOwner || joinedList.some((j) => (
+        j?.classroomId?.toString() === classroom.id?.toString() &&
+        j?.userId?.toString() === currentUserId
+      ))
+    } catch {
+      return isOwner
+    }
+  })()
 
-  const pendingRequests = getPendingMembershipEntries(classroom.id)
-  const pendingInvitation = pendingRequests.find((entry) => (
-    entry?.userId?.toString() === user?.id?.toString() &&
-    entry?.flowType === 'invitation' &&
-    entry?.status === 'pending'
-  ))
-  const alreadyRequested = pendingRequests.some((entry) => (
-    entry?.userId?.toString() === user?.id?.toString() &&
-    entry?.flowType === 'join_request' &&
-    entry?.status === 'pending'
-  ))
+  const pendingInvitation = (() => {
+    try {
+      const invites = JSON.parse(localStorage.getItem('classroomInvitations') || '[]')
+      const list = Array.isArray(invites) ? invites : []
+      return list.find((inv) => (
+        inv?.classroomId?.toString() === classroom.id?.toString() &&
+        inv?.invitedUserId?.toString() === currentUserId &&
+        inv?.status === 'pending'
+      ))
+    } catch {
+      return null
+    }
+  })()
+
+  const alreadyRequested = (() => {
+    try {
+      const requests = JSON.parse(localStorage.getItem('classroomJoinRequests') || '[]')
+      const list = Array.isArray(requests) ? requests : []
+      return list.some((request) => (
+        request?.classroomId?.toString() === classroom.id?.toString() &&
+        request?.requestedByUserId?.toString() === currentUserId &&
+        request?.status === 'pending'
+      ))
+    } catch {
+      return false
+    }
+  })()
 
   const handleJoinRequest = () => {
-    if (!user?.id) {
+    if (!currentUser?.id) {
       showToast('Please login to request access.', 'error')
       return
     }
 
-    const result = createJoinRequest({ classroom, user })
+    const result = createJoinRequest({ classroom, user: currentUser })
     if (!result.ok && result.reason === 'already-pending') {
       showToast('Join request sent! Waiting for owner approval.', 'info')
       return
@@ -114,12 +136,25 @@ export function ClassroomCard({ classroom, onActionComplete }) {
 
   const handleInvitationResponse = (decision) => {
     if (!pendingInvitation) return
-    const response = respondToInvitation({ classroom, user, decision })
-    if (!response.ok) {
+
+    const result = respondToInvitation({
+      classroom,
+      user: currentUser,
+      decision,
+      invitationId: pendingInvitation.id,
+    })
+
+    if (!result.ok) {
       showToast('Unable to update invitation response.', 'error')
       return
     }
-    showToast(decision === 'accept' ? 'Invitation accepted.' : 'Invitation rejected.', decision === 'accept' ? 'success' : 'info')
+
+    if (decision === 'accept') {
+      showToast(`You joined ${pendingInvitation.classroomName}! Added to your calendar.`, 'success')
+    } else {
+      showToast('Invitation declined.', 'info')
+    }
+
     if (typeof onActionComplete === 'function') onActionComplete()
   }
 
@@ -163,27 +198,44 @@ export function ClassroomCard({ classroom, onActionComplete }) {
         </div>
       </div>
 
-      <div className="mt-4">
-        {isOwner || isMember ? (
-          <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
-            Enter Classroom
-          </Button>
+      <div className="mt-4 space-y-2">
+        {isOwner ? (
+          <>
+            <Badge variant="warning" className="inline-flex items-center gap-1"><Crown className="h-3 w-3" />Owner</Badge>
+            <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
+              Enter Classroom
+            </Button>
+          </>
+        ) : isMember ? (
+          <>
+            <Badge variant="success">Member</Badge>
+            <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
+              Enter Classroom
+            </Button>
+          </>
         ) : pendingInvitation ? (
-          <div className="grid grid-cols-2 gap-2">
-            <Button className="w-full" onClick={() => handleInvitationResponse('accept')}>
-              Accept Invite
-            </Button>
-            <Button className="w-full" variant="secondary" onClick={() => handleInvitationResponse('reject')}>
-              Reject Invite
-            </Button>
-          </div>
-        ) : (
+          <>
+            <Badge variant="warning">Invited</Badge>
+            <div className="grid grid-cols-2 gap-2">
+              <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={() => handleInvitationResponse('accept')}>
+                Accept
+              </Button>
+              <Button className="w-full border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-700 dark:text-red-300" variant="secondary" onClick={() => handleInvitationResponse('reject')}>
+                Decline
+              </Button>
+            </div>
+          </>
+        ) : privacy === 'shared' ? (
           <Button className="w-full" variant="secondary" onClick={handleJoinRequest} disabled={alreadyRequested}>
-            {alreadyRequested ? 'Request Sent' : privacy === 'private' ? 'Request Access' : 'Request to Join'}
+            {alreadyRequested ? 'Request Sent' : 'Request to Join'}
           </Button>
+        ) : (
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
+            <Lock className="h-4 w-4" />
+            This classroom is private
+          </div>
         )}
       </div>
     </motion.div>
   )
 }
-

@@ -88,6 +88,33 @@ function bootstrapUsers() {
   return saveUsers([])
 }
 
+async function hydrateUsersFromApiIfNeeded() {
+  const existing = safeParseUsers()
+  if (existing.length > 0) return
+
+  try {
+    const response = await fetch('/api/auth/dev/users')
+    const payload = await response.json().catch(() => ({}))
+    const rows = Array.isArray(payload?.data) ? payload.data : []
+    if (!response.ok || rows.length === 0) return
+
+    const mapped = rows.map((user, index) => normalizeUser({
+      id: user?.id || user?._id || `u_${Date.now()}_${index}`,
+      fullName: user?.fullName || user?.name || 'User',
+      name: user?.name || user?.fullName || 'User',
+      email: user?.email || '',
+      role: user?.role,
+      trustScore: user?.trustScore,
+    }))
+
+    if (mapped.length > 0) {
+      saveUsers(mapped)
+    }
+  } catch {
+    // Dev hint hydration is best-effort.
+  }
+}
+
 function rememberAccountHint(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase()
   if (!normalizedEmail) return
@@ -104,6 +131,9 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     bootstrapUsers()
     ensureUserDefaults()
+    hydrateUsersFromApiIfNeeded().catch(() => {
+      // Hint hydration is optional.
+    })
     migrateLegacyUsersToApi().catch(() => {
       // Migration is best-effort and should not block app startup.
     })

@@ -387,6 +387,73 @@ function loadEvents() {
   }
 }
 
+async function loadEventsFromApi(userId) {
+  const token = localStorage.getItem('authToken')
+  if (!userId || !token) return null
+
+  try {
+    const response = await fetch('/api/calendar/events', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok || !payload?.success || !Array.isArray(payload?.data)) return null
+
+    return payload.data.map((item) => {
+      const parsedDate = parseDateKey(item?.date)
+      return {
+        id: item?._id || item?.id || Date.now().toString(),
+        title: item?.title || 'Untitled Event',
+        category: normalizeCategory(item?.category),
+        date: dateKey(parsedDate),
+        startTime: normalizeTimeDisplay(item?.startTime || '09:00 AM'),
+        endTime: normalizeTimeDisplay(item?.endTime || '10:00 AM'),
+        duration: Number(item?.duration) || 60,
+        description: item?.description || '',
+        participants: Array.isArray(item?.participants) ? item.participants : [],
+        reminder: item?.reminder || 'none',
+        repeat: 'none',
+        status: normalizeStatus(item?.status, {
+          date: dateKey(parsedDate),
+          endTime: normalizeTimeDisplay(item?.endTime || '10:00 AM'),
+        }),
+        createdBy: item?.createdBy || 'System',
+        createdAt: item?.createdAt || new Date().toISOString(),
+        sourceType: 'calendarApi',
+        userId: item?.userId || userId,
+      }
+    })
+  } catch {
+    return null
+  }
+}
+
+function mergeEventSources(apiEvents, localEvents, currentUserId) {
+  const uid = String(currentUserId || '').trim()
+  const safeApi = Array.isArray(apiEvents) ? apiEvents : []
+  const safeLocal = Array.isArray(localEvents) ? localEvents : []
+
+  const localScoped = safeLocal.filter((item) => {
+    const owner = String(item?.userId || '').trim()
+    if (!owner || owner === 'all') return true
+    return !uid || owner === uid
+  })
+
+  const merged = new Map()
+  localScoped.forEach((item) => {
+    if (!item?.id) return
+    merged.set(String(item.id), item)
+  })
+
+  safeApi.forEach((item) => {
+    if (!item?.id) return
+    merged.set(String(item.id), item)
+  })
+
+  return Array.from(merged.values())
+}
+
 function saveRecord(eventRecord) {
   const existing = safeParse(STORAGE_KEYS.calendarEvents, [])
   const cleaned = (Array.isArray(existing) ? existing : []).filter((item) => item?.id !== eventRecord.id)
@@ -542,7 +609,6 @@ function EventFormModal({
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Participants</label>
           <UserParticipantSelector
             currentUser={currentUser}
             participants={value.participants}
@@ -683,13 +749,41 @@ export function SessionsPage() {
   const dragRef = useRef(null)
 
   useEffect(() => {
-    setCalendarEvents(loadEvents())
+    const refresh = async () => {
+      const fromApi = await loadEventsFromApi(currentUser?.id)
+      if (Array.isArray(fromApi)) {
+        setCalendarEvents(mergeEventSources(fromApi, loadEvents(), currentUser?.id))
+      } else {
+        setCalendarEvents(loadEvents())
+      }
+    }
+
+    refresh()
     const visibility = safeParse(STORAGE_KEYS.calendarVisibility, null)
     if (visibility && typeof visibility === 'object') {
       setCategoryVisibility((prev) => ({ ...prev, ...visibility }))
     }
     if (window.innerWidth < 768) setView('day')
-  }, [])
+  }, [currentUser?.id])
+
+  useEffect(() => {
+    const handleStorageChange = async () => {
+      const fromApi = await loadEventsFromApi(currentUser?.id)
+      if (Array.isArray(fromApi)) {
+        setCalendarEvents(mergeEventSources(fromApi, loadEvents(), currentUser?.id))
+      } else {
+        setCalendarEvents(loadEvents())
+      }
+    }
+
+    window.addEventListener('storage', handleStorageChange)
+    window.addEventListener('focus', handleStorageChange)
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange)
+      window.removeEventListener('focus', handleStorageChange)
+    }
+  }, [currentUser?.id])
 
   useEffect(() => {
     setCurrentMonth(viewDate.getMonth())
@@ -800,7 +894,14 @@ export function SessionsPage() {
 
   const monthGrid = useMemo(() => buildMonthGrid(viewDate), [viewDate])
   const miniGrid = useMemo(() => buildMonthGrid(miniDate), [miniDate])
-  const refreshEvents = () => setCalendarEvents(loadEvents())
+  const refreshEvents = async () => {
+    const fromApi = await loadEventsFromApi(currentUser?.id)
+    if (Array.isArray(fromApi)) {
+      setCalendarEvents(mergeEventSources(fromApi, loadEvents(), currentUser?.id))
+    } else {
+      setCalendarEvents(loadEvents())
+    }
+  }
 
   const openCreateModal = ({ date, startTime = '09:00 AM', endTime = '10:00 AM' }) => {
     const parsedDate = parseDateKey(date)
