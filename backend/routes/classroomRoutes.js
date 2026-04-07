@@ -9,6 +9,8 @@ const {
   deleteClassroom,
   inviteMember,
   joinClassroom,
+  acceptInvitation,
+  rejectInvitation,
   approveRequest,
   rejectRequest,
   removeMember,
@@ -41,6 +43,8 @@ router.delete('/:id', protect, deleteClassroom);
 
 router.post('/:id/invite', protect, inviteMember);
 router.post('/:id/join', protect, joinClassroom);
+router.put('/:id/invitations/accept', protect, acceptInvitation);
+router.put('/:id/invitations/reject', protect, rejectInvitation);
 router.put('/:id/requests/:userId/approve', protect, approveRequest);
 router.put('/:id/requests/:userId/reject', protect, rejectRequest);
 router.delete('/:id/members/:userId', protect, removeMember);

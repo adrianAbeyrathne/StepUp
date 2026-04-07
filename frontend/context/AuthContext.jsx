@@ -1,8 +1,11 @@
 import React, { useState, createContext, useContext, useEffect } from 'react'
 import { ensureUserDefaults } from '../utils/contentWorkflow'
+import { migrateLegacyUsersToApi } from '../utils/legacyUserMigration'
 
 const AuthContext = createContext(undefined)
 const ACCOUNT_HINTS_KEY = 'stepupAccountHints'
+const USERS_KEY = 'registeredUsers'
+const USERS_BACKUP_KEY = 'registeredUsers_backup'
 
 function readArray(key) {
   try {
@@ -11,6 +14,78 @@ function readArray(key) {
   } catch {
     return []
   }
+}
+
+function normalizeRole(role) {
+  const value = String(role || '').trim().toLowerCase()
+  if (value === 'student') return 'student'
+  if (value === 'tutor') return 'tutor'
+  if (value === 'representative' || value === 'rep') return 'representative'
+  if (value === 'admin') return 'admin'
+  return 'student'
+}
+
+function toApiRole(role) {
+  const value = normalizeRole(role)
+  if (value === 'student') return 'Student'
+  if (value === 'tutor') return 'Tutor'
+  if (value === 'representative') return 'Representative'
+  if (value === 'admin') return 'Admin'
+  return 'Student'
+}
+
+function safeParseUsers() {
+  try {
+    const raw = localStorage.getItem(USERS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function safeParseUsersBackup() {
+  try {
+    const raw = localStorage.getItem(USERS_BACKUP_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function normalizeUser(user) {
+  return {
+    ...user,
+    fullName: user?.fullName || user?.name || 'Unknown User',
+    name: user?.name || user?.fullName || 'Unknown User',
+    email: String(user?.email || '').trim().toLowerCase(),
+    role: normalizeRole(user?.role),
+    trustScore: typeof user?.trustScore === 'number' ? user.trustScore : 100,
+  }
+}
+
+function saveUsers(users) {
+  const normalized = (Array.isArray(users) ? users : []).map(normalizeUser).filter((user) => user.email)
+  localStorage.setItem(USERS_KEY, JSON.stringify(normalized))
+  localStorage.setItem(USERS_BACKUP_KEY, JSON.stringify(normalized))
+  return normalized
+}
+
+function bootstrapUsers() {
+  const existing = safeParseUsers()
+  if (existing.length > 0) {
+    return saveUsers(existing)
+  }
+
+  const fromBackup = safeParseUsersBackup()
+  if (fromBackup.length > 0) {
+    return saveUsers(fromBackup)
+  }
+
+  return saveUsers([])
 }
 
 function rememberAccountHint(email) {
@@ -27,7 +102,11 @@ export function AuthProvider({ children }) {
 
   // Initialize auth state from localStorage on mount
   useEffect(() => {
+    bootstrapUsers()
     ensureUserDefaults()
+    migrateLegacyUsersToApi().catch(() => {
+      // Migration is best-effort and should not block app startup.
+    })
     const stored = localStorage.getItem('currentUser')
     if (stored) {
       try {
@@ -40,62 +119,99 @@ export function AuthProvider({ children }) {
     setIsLoading(false)
   }, [])
 
-  const login = (email, password) => {
-    const registered = localStorage.getItem('registeredUsers')
-    const users = registered ? JSON.parse(registered) : []
-    
-    const user = users.find((u) => u.email === email && u.password === password)
-    if (user) {
-      if (user.suspended) {
-        return { success: false, error: 'Your account is suspended. Please contact an administrator.' }
+  const login = async (email, password) => {
+    const normalizedEmail = String(email || '').trim().toLowerCase()
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (response.ok && payload?.success && payload?.data?.user) {
+        const apiUser = payload.data.user
+        const resolvedUser = normalizeUser({
+          id: apiUser.id || apiUser._id || `user_${Date.now()}`,
+          fullName: apiUser.fullName || apiUser.name || 'User',
+          name: apiUser.name || apiUser.fullName || 'User',
+          email: apiUser.email || normalizedEmail,
+          role: apiUser.role,
+          trustScore: apiUser.trustScore,
+        })
+
+        const existingUsers = safeParseUsers()
+        const merged = [
+          resolvedUser,
+          ...existingUsers.filter((item) => String(item?.email || '').trim().toLowerCase() !== resolvedUser.email),
+        ]
+        saveUsers(merged)
+
+        localStorage.setItem('currentUser', JSON.stringify(resolvedUser))
+        localStorage.setItem('authToken', payload?.data?.token || '')
+        rememberAccountHint(resolvedUser.email)
+        setCurrentUser(resolvedUser)
+        return { success: true, user: resolvedUser, token: payload?.data?.token || '' }
       }
-      // Store user data and a mock token
-      localStorage.setItem('currentUser', JSON.stringify(user))
-      localStorage.setItem('authToken', 'mock_token_' + user.id)
-      rememberAccountHint(user.email || email)
-      setCurrentUser(user)
-      return { success: true, user }
+
+      // If backend is reachable but auth failed, trust backend response.
+      if (response.status === 400 || response.status === 401) {
+        return { success: false, error: payload?.message || 'Invalid email or password' }
+      }
+
+      return { success: false, error: payload?.message || 'Login failed. Please try again.' }
+    } catch {
+      return { success: false, error: 'Unable to reach server. Please check backend connection and try again.' }
     }
-    return { success: false, error: 'Invalid email or password' }
   }
 
-  const register = (userData) => {
-    const registered = localStorage.getItem('registeredUsers')
-    let users = registered ? JSON.parse(registered) : []
-    
-    // Check if email already exists
-    if (users.find((u) => u.email === userData.email)) {
-      return { success: false, error: 'Email already registered' }
-    }
-    
-    // Create new user with unique ID
-    const newUser = {
-      id: 'user_' + Date.now() + Math.random().toString(36).substr(2, 9),
-      ...userData,
-      trustScore: typeof userData.trustScore === 'number' ? userData.trustScore : 100,
-    }
-    
-    users.push(newUser)
-    localStorage.setItem('registeredUsers', JSON.stringify(users))
-    rememberAccountHint(newUser.email)
+  const register = async (userData) => {
+    const nextEmail = String(userData?.email || '').trim().toLowerCase()
+
     try {
-      const activity = JSON.parse(localStorage.getItem('platformActivityLog') || '[]')
-      const log = Array.isArray(activity) ? activity : []
-      log.unshift({
-        id: `act_${Date.now()}`,
-        message: `New user registered: ${newUser.fullName || newUser.name || newUser.email}`,
-        at: new Date().toISOString(),
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: userData?.fullName || userData?.name || '',
+          email: nextEmail,
+          password: String(userData?.password || ''),
+          role: toApiRole(userData?.role),
+        }),
       })
-      localStorage.setItem('platformActivityLog', JSON.stringify(log.slice(0, 100)))
+
+      const payload = await response.json().catch(() => ({}))
+
+      if (!response.ok || !payload?.success || !payload?.data?.user) {
+        return { success: false, error: payload?.message || 'Registration failed' }
+      }
+
+      const apiUser = payload.data.user
+      const normalizedUser = normalizeUser({
+        id: apiUser.id || apiUser._id || `user_${Date.now()}`,
+        fullName: apiUser.name || apiUser.fullName || userData?.fullName || 'StepUp User',
+        name: apiUser.name || apiUser.fullName || userData?.fullName || 'StepUp User',
+        email: apiUser.email || nextEmail,
+        role: apiUser.role,
+        trustScore: apiUser.trustScore,
+      })
+
+      const users = safeParseUsers()
+      const merged = [
+        normalizedUser,
+        ...users.filter((u) => String(u?.email || '').trim().toLowerCase() !== normalizedUser.email),
+      ]
+      saveUsers(merged)
+      rememberAccountHint(normalizedUser.email)
+
+      return { success: true, user: normalizedUser }
     } catch {
-      // ignore
+      return { success: false, error: 'Unable to reach server. Please start backend and try again.' }
     }
-    
-    return { success: true, user: newUser }
   }
 
   const logout = () => {
     localStorage.removeItem('currentUser')
+    localStorage.removeItem('authToken')
     setCurrentUser(null)
   }
 

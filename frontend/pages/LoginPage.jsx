@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { GraduationCap, Mail, Lock, Eye, EyeOff } from 'lucide-react'
 import { Button } from '../components/ui/Button'
@@ -10,85 +10,9 @@ export function LoginPage() {
   const { login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [knownAccounts, setKnownAccounts] = useState([])
-  const [showAccountPicker, setShowAccountPicker] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [errors, setErrors] = useState({})
-  const emailFieldWrapRef = useRef(null)
-
-  useEffect(() => {
-    const fromUsers = (() => {
-      try {
-        const parsed = JSON.parse(localStorage.getItem('registeredUsers') || '[]')
-        if (!Array.isArray(parsed)) return []
-        return parsed
-          .map((item) => ({
-            email: String(item?.email || '').trim().toLowerCase(),
-            password: String(item?.password || ''),
-          }))
-          .filter((item) => item.email)
-      } catch {
-        return []
-      }
-    })()
-
-    const fromHints = (() => {
-      try {
-        const parsed = JSON.parse(localStorage.getItem('stepupAccountHints') || '[]')
-        if (!Array.isArray(parsed)) return []
-        return parsed
-          .map((item) => ({
-            email: String(item || '').trim().toLowerCase(),
-            password: '',
-          }))
-          .filter((item) => item.email)
-      } catch {
-        return []
-      }
-    })()
-
-    const byEmail = new Map()
-    ;[...fromUsers, ...fromHints].forEach((item) => {
-      const existing = byEmail.get(item.email)
-      if (!existing) {
-        byEmail.set(item.email, item)
-        return
-      }
-      if (!existing.password && item.password) {
-        byEmail.set(item.email, item)
-      }
-    })
-
-    setKnownAccounts(Array.from(byEmail.values()))
-  }, [])
-
-  useEffect(() => {
-    const closeOnOutsideClick = (event) => {
-      if (!emailFieldWrapRef.current) return
-      if (!emailFieldWrapRef.current.contains(event.target)) {
-        setShowAccountPicker(false)
-      }
-    }
-
-    document.addEventListener('mousedown', closeOnOutsideClick)
-    return () => {
-      document.removeEventListener('mousedown', closeOnOutsideClick)
-    }
-  }, [])
-
-  const pickAccount = (account) => {
-    setEmail(account.email)
-    if (account.password) setPassword(account.password)
-    setShowAccountPicker(false)
-    setErrors({})
-  }
-
-  const filteredAccounts = knownAccounts.filter((account) => {
-    const q = email.trim().toLowerCase()
-    if (!q) return true
-    return account.email.includes(q)
-  })
 
   const validateEmail = (email) => {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
@@ -117,26 +41,50 @@ export function LoginPage() {
     setIsLoading(true)
 
     try {
-      const result = login(email.trim().toLowerCase(), password)
+      const result = await login(email.trim().toLowerCase(), password)
 
       if (result.success) {
+        const data = {
+          data: {
+            token: result.token || localStorage.getItem('authToken') || '',
+            user: {
+              id: result.user.id,
+              name: result.user.name || result.user.fullName,
+              fullName: result.user.fullName || result.user.name,
+              email: result.user.email,
+              role: result.user.role,
+              trustScore: result.user.trustScore || 100,
+            },
+          },
+        }
+
+        localStorage.setItem('authToken', data.data.token)
+        localStorage.setItem('currentUser', JSON.stringify({
+          id: data.data.user.id,
+          fullName: data.data.user.name || data.data.user.fullName,
+          name: data.data.user.name || data.data.user.fullName,
+          email: data.data.user.email,
+          role: data.data.user.role,
+          trustScore: data.data.user.trustScore || 100,
+        }))
+
         showToast(`Welcome back, ${result.user.fullName}!`, 'success')
         
         // Redirect based on role
         setTimeout(() => {
-          const role = result.user.role
-          if (role === 'student') {
-            navigate('/dashboard')
+          const role = String(result.user.role || '').trim().toLowerCase()
+          if (role === 'admin') {
+            navigate('/admin-dashboard')
           } else if (role === 'tutor') {
             navigate('/tutor-dashboard')
-          } else if (role === 'admin') {
-            navigate('/admin-dashboard')
+          } else if (role === 'student') {
+            navigate('/dashboard')
           } else {
             navigate('/dashboard')
           }
         }, 500)
       } else {
-        showToast('Invalid email or password. Please try again.', 'error')
+        showToast(result.error || 'Invalid email or password. Please try again.', 'error')
       }
     } catch (error) {
       showToast('An error occurred during login', 'error')
@@ -230,9 +178,9 @@ export function LoginPage() {
             </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-5" autoComplete="on">
+          <form onSubmit={handleLogin} className="space-y-5" autoComplete="on" method="post" name="login">
             {/* Email */}
-            <div ref={emailFieldWrapRef}>
+            <div>
               <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
                 Email Address
               </label>
@@ -244,7 +192,6 @@ export function LoginPage() {
                   type="email"
                   value={email}
                   onChange={handleEmailChange}
-                  onFocus={() => setShowAccountPicker(true)}
                   placeholder="you@university.lk"
                   autoComplete="username"
                   inputMode="email"
@@ -255,23 +202,6 @@ export function LoginPage() {
                       : 'border-gray-300 dark:border-gray-600 focus:ring-primary-500'
                   } bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 transition-colors`}
                 />
-                {showAccountPicker && filteredAccounts.length > 0 && (
-                  <div className="absolute z-20 mt-1 w-full max-h-56 overflow-auto rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg">
-                    {filteredAccounts.slice(0, 10).map((account) => (
-                      <button
-                        key={account.email}
-                        type="button"
-                        onClick={() => pickAccount(account)}
-                        className="w-full px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-700 border-b last:border-b-0 border-gray-100 dark:border-gray-700"
-                      >
-                        <p className="text-sm text-gray-900 dark:text-white">{account.email}</p>
-                        {account.password && (
-                          <p className="text-xs text-gray-500 dark:text-gray-400">••••••••</p>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
               {errors.email && (
                 <p className="mt-1 text-sm text-red-500">{errors.email}</p>

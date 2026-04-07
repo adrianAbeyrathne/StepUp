@@ -342,51 +342,49 @@ function transformSavedEvent(item) {
   }
 }
 
-function loadMergedEvents(currentUserId) {
-  const uid = currentUserId?.toString()
-  const rawCalendar = safeParse(STORAGE_KEYS.calendarEvents, [])
-  const savedRecords = Array.isArray(rawCalendar) ? rawCalendar : []
-  const tombstones = new Set(savedRecords.filter((item) => item?.isDeleted && item?.id).map((item) => item.id))
+function loadEvents() {
+  try {
+    let events = []
+    try {
+      const raw = localStorage.getItem('calendarEvents')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        events = Array.isArray(parsed) ? parsed : []
+      }
+    } catch {
+      events = []
+    }
 
-  const tutorEvents = safeParse(STORAGE_KEYS.tutorSessions, [])
-    .map(transformTutorSession)
-    .filter(Boolean)
-    .filter((event) => !tombstones.has(event.id))
+    const mockEvents = Array.isArray(mockSessions)
+      ? mockSessions.map((s) => ({
+        ...s,
+        id: s.id || Date.now().toString(),
+        title: s.title,
+        category: 'Tutor Session',
+        date: s.date,
+        startTime: s.time || '10:00 AM',
+        endTime: s.endTime || '11:00 AM',
+        status: s.status || 'upcoming',
+      }))
+      : []
 
-  const classroomEvents = safeParse(STORAGE_KEYS.classroomSessions, [])
-    .map(transformClassroomSession)
-    .filter(Boolean)
-    .filter((event) => !tombstones.has(event.id))
-
-  const mockEvents = (Array.isArray(mockSessions) ? mockSessions : [])
-    .map(transformMockSession)
-    .filter(Boolean)
-    .filter((event) => !tombstones.has(event.id))
-
-  const userEvents = savedRecords
-    .map(transformSavedEvent)
-    .filter(Boolean)
-    .filter((event) => !event.isDeleted)
-    .filter((event) => {
-      if (!uid) return true
-      return !event.userId || event.userId === 'all' || event.userId?.toString() === uid
-    })
-
-  const merged = new Map()
-  ;[...tutorEvents, ...classroomEvents, ...mockEvents].forEach((event) => {
-    merged.set(event.id, event)
-  })
-  userEvents.forEach((event) => {
-    merged.set(event.id, event)
-  })
-
-  return Array.from(merged.values()).sort((a, b) => {
-    const aDate = parseDateKey(a.date).getTime() + parseTimeToMinutes(a.startTime) * 60000
-    const bDate = parseDateKey(b.date).getTime() + parseTimeToMinutes(b.startTime) * 60000
-    const aTime = aDate
-    const bTime = bDate
-    return aTime - bTime
-  })
+    return [...events, ...mockEvents]
+      .filter((e) => e && typeof e === 'object' && e.title)
+      .map((e) => {
+        const startTime = normalizeTimeDisplay(e.startTime || e.time || '10:00 AM')
+        const endTime = normalizeTimeDisplay(e.endTime || minutesToTime(parseTimeToMinutes(startTime) + 60), '11:00 AM')
+        return {
+          ...e,
+          id: e.id || Date.now().toString(),
+          category: normalizeCategory(e.category),
+          startTime,
+          endTime,
+          status: normalizeStatus(e.status, { date: e.date, endTime }),
+        }
+      })
+  } catch {
+    return []
+  }
 }
 
 function saveRecord(eventRecord) {
@@ -634,11 +632,15 @@ function EventFormModal({
 }
 export function SessionsPage() {
   const { currentUser } = useAuth()
-  const [events, setEvents] = useState([])
+  const today = new Date()
+  const [calendarEvents, setCalendarEvents] = useState([])
+  const events = calendarEvents
   const [view, setView] = useState('month')
-  const [selectedDate, setSelectedDate] = useState(new Date())
-  const [viewDate, setViewDate] = useState(new Date())
-  const [miniDate, setMiniDate] = useState(new Date())
+  const [currentMonth, setCurrentMonth] = useState(today.getMonth())
+  const [currentYear, setCurrentYear] = useState(today.getFullYear())
+  const [selectedDate, setSelectedDate] = useState(today)
+  const [viewDate, setViewDate] = useState(today)
+  const [miniDate, setMiniDate] = useState(today)
 
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [formMode, setFormMode] = useState('create')
@@ -653,8 +655,8 @@ export function SessionsPage() {
   const [detailEvent, setDetailEvent] = useState(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
-  const [monthPickerMonth, setMonthPickerMonth] = useState(new Date().getMonth())
-  const [monthPickerYear, setMonthPickerYear] = useState(new Date().getFullYear())
+  const [monthPickerMonth, setMonthPickerMonth] = useState(today.getMonth())
+  const [monthPickerYear, setMonthPickerYear] = useState(today.getFullYear())
 
   const [showMoreDate, setShowMoreDate] = useState(null)
   const [categoryVisibility, setCategoryVisibility] = useState({
@@ -681,13 +683,18 @@ export function SessionsPage() {
   const dragRef = useRef(null)
 
   useEffect(() => {
-    setEvents(loadMergedEvents(currentUser?.id))
+    setCalendarEvents(loadEvents())
     const visibility = safeParse(STORAGE_KEYS.calendarVisibility, null)
     if (visibility && typeof visibility === 'object') {
       setCategoryVisibility((prev) => ({ ...prev, ...visibility }))
     }
     if (window.innerWidth < 768) setView('day')
   }, [])
+
+  useEffect(() => {
+    setCurrentMonth(viewDate.getMonth())
+    setCurrentYear(viewDate.getFullYear())
+  }, [viewDate])
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.calendarVisibility, JSON.stringify(categoryVisibility))
@@ -793,7 +800,7 @@ export function SessionsPage() {
 
   const monthGrid = useMemo(() => buildMonthGrid(viewDate), [viewDate])
   const miniGrid = useMemo(() => buildMonthGrid(miniDate), [miniDate])
-  const refreshEvents = () => setEvents(loadMergedEvents(currentUser?.id))
+  const refreshEvents = () => setCalendarEvents(loadEvents())
 
   const openCreateModal = ({ date, startTime = '09:00 AM', endTime = '10:00 AM' }) => {
     const parsedDate = parseDateKey(date)

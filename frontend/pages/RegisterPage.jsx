@@ -161,7 +161,7 @@ export function RegisterPage() {
         role: formData.role,
       }
 
-      const result = register(userData)
+      const result = await register(userData)
 
       if (result.success) {
         showToast('Account created successfully! Please login.', 'success')
@@ -209,6 +209,7 @@ export function RegisterPage() {
               <input
                 type="text"
                 name="fullName"
+                autoComplete="name"
                 value={formData.fullName}
                 onChange={handleInputChange}
                 placeholder="John Doe"
@@ -231,6 +232,7 @@ export function RegisterPage() {
               <input
                 type="email"
                 name="email"
+                autoComplete="email"
                 value={formData.email}
                 onChange={handleInputChange}
                 placeholder="john@university.lk"
@@ -253,6 +255,7 @@ export function RegisterPage() {
               <input
                 type="password"
                 name="password"
+                autoComplete="new-password"
                 value={formData.password}
                 onChange={handleInputChange}
                 placeholder="••••••••"
@@ -302,6 +305,7 @@ export function RegisterPage() {
               <input
                 type="password"
                 name="confirmPassword"
+                autoComplete="new-password"
                 value={formData.confirmPassword}
                 onChange={handleInputChange}
                 placeholder="••••••••"

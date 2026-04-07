@@ -361,7 +361,10 @@ exports.inviteMember = async (req, res, next) => {
       classroomId: classroom._id,
       userId: userToInvite._id,
       role: 'Member',
-      status: 'Pending'
+      status: 'Pending',
+      flowType: 'invitation',
+      invitedBy: req.user._id,
+      responseStatus: 'Pending'
     });
 
     // TODO: Send notification to invited user
@@ -434,7 +437,9 @@ exports.joinClassroom = async (req, res, next) => {
       classroomId: classroom._id,
       userId: req.user._id,
       role: 'Member',
-      status: 'Pending'
+      status: 'Pending',
+      flowType: 'join_request',
+      responseStatus: 'Pending'
     });
 
     // TODO: Send notification to classroom owner
@@ -447,6 +452,91 @@ exports.joinClassroom = async (req, res, next) => {
         classroomId: classroom._id,
         classroomName: classroom.name,
         status: 'Pending'
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Accept a direct classroom invitation
+ * @route   PUT /api/classrooms/:id/invitations/accept
+ * @access  Private
+ */
+exports.acceptInvitation = async (req, res, next) => {
+  try {
+    const { id: classroomId } = req.params;
+
+    const membership = await ClassroomMember.findOne({
+      classroomId,
+      userId: req.user._id,
+      status: 'Pending',
+      flowType: 'invitation'
+    });
+
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: 'No pending invitation found for this classroom'
+      });
+    }
+
+    membership.status = 'Active';
+    membership.joinedAt = Date.now();
+    membership.respondedAt = Date.now();
+    membership.responseStatus = 'Accepted';
+    await membership.save();
+
+    return res.json({
+      success: true,
+      message: 'Invitation accepted successfully',
+      data: {
+        classroomId,
+        status: membership.status,
+        responseStatus: membership.responseStatus
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Reject a direct classroom invitation
+ * @route   PUT /api/classrooms/:id/invitations/reject
+ * @access  Private
+ */
+exports.rejectInvitation = async (req, res, next) => {
+  try {
+    const { id: classroomId } = req.params;
+
+    const membership = await ClassroomMember.findOne({
+      classroomId,
+      userId: req.user._id,
+      status: 'Pending',
+      flowType: 'invitation'
+    });
+
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: 'No pending invitation found for this classroom'
+      });
+    }
+
+    membership.status = 'Removed';
+    membership.respondedAt = Date.now();
+    membership.responseStatus = 'Rejected';
+    await membership.save();
+
+    return res.json({
+      success: true,
+      message: 'Invitation rejected',
+      data: {
+        classroomId,
+        status: membership.status,
+        responseStatus: membership.responseStatus
       }
     });
   } catch (error) {
@@ -484,7 +574,8 @@ exports.approveRequest = async (req, res, next) => {
     const membership = await ClassroomMember.findOne({
       classroomId,
       userId,
-      status: 'Pending'
+      status: 'Pending',
+      flowType: 'join_request'
     });
 
     if (!membership) {
@@ -497,6 +588,8 @@ exports.approveRequest = async (req, res, next) => {
     // Approve request
     membership.status = 'Active';
     membership.joinedAt = Date.now();
+    membership.respondedAt = Date.now();
+    membership.responseStatus = 'Approved';
     await membership.save();
 
     // TODO: Send notification to user about approval
@@ -544,7 +637,8 @@ exports.rejectRequest = async (req, res, next) => {
     const membership = await ClassroomMember.findOne({
       classroomId,
       userId,
-      status: 'Pending'
+      status: 'Pending',
+      flowType: 'join_request'
     });
 
     if (!membership) {
@@ -554,8 +648,10 @@ exports.rejectRequest = async (req, res, next) => {
       });
     }
 
-    // Delete the membership entry
-    await ClassroomMember.deleteOne({ _id: membership._id });
+    membership.status = 'Removed';
+    membership.respondedAt = Date.now();
+    membership.responseStatus = 'Denied';
+    await membership.save();
 
     // TODO: Send notification to user about rejection
     // This will be implemented in the notifications phase

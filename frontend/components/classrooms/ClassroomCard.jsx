@@ -6,7 +6,11 @@ import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
 import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
-import { addNotification } from '../../utils/notificationHelper'
+import {
+  createJoinRequest,
+  getPendingMembershipEntries,
+  respondToInvitation,
+} from '../../utils/classroomCollaboration'
 
 function readMap(key) {
   try {
@@ -75,9 +79,17 @@ export function ClassroomCard({ classroom, onActionComplete }) {
 
   const isMember = isOwner || storedMembers.some((member) => member?.userId === user?.id)
 
-  const requestsMap = readMap('classroomJoinRequestsByClassroom')
-  const pendingRequests = Array.isArray(requestsMap[classroom.id]) ? requestsMap[classroom.id] : []
-  const alreadyRequested = pendingRequests.some((request) => request?.userId === user?.id)
+  const pendingRequests = getPendingMembershipEntries(classroom.id)
+  const pendingInvitation = pendingRequests.find((entry) => (
+    entry?.userId?.toString() === user?.id?.toString() &&
+    entry?.flowType === 'invitation' &&
+    entry?.status === 'pending'
+  ))
+  const alreadyRequested = pendingRequests.some((entry) => (
+    entry?.userId?.toString() === user?.id?.toString() &&
+    entry?.flowType === 'join_request' &&
+    entry?.status === 'pending'
+  ))
 
   const handleJoinRequest = () => {
     if (!user?.id) {
@@ -85,48 +97,29 @@ export function ClassroomCard({ classroom, onActionComplete }) {
       return
     }
 
-    const nextMap = readMap('classroomJoinRequestsByClassroom')
-    const existing = Array.isArray(nextMap[classroom.id]) ? nextMap[classroom.id] : []
-
-    if (existing.some((request) => request?.userId === user.id)) {
+    const result = createJoinRequest({ classroom, user })
+    if (!result.ok && result.reason === 'already-pending') {
       showToast('Join request sent! Waiting for owner approval.', 'info')
       return
     }
 
-    const request = {
-      id: `jr_${Date.now()}`,
-      userId: user.id,
-      userName: user.fullName || user.name || 'Unknown User',
-      userRole: user.role || 'student',
-      requestedAt: new Date().toISOString(),
-      requestedDate: new Date().toLocaleDateString('en-GB'),
-    }
-
-    nextMap[classroom.id] = [request, ...existing]
-    writeMap('classroomJoinRequestsByClassroom', nextMap)
-
-    const ownerTargetId = (() => {
-      if (ownerId) return ownerId
-      try {
-        const users = JSON.parse(localStorage.getItem('registeredUsers') || '[]')
-        const list = Array.isArray(users) ? users : []
-        const owner = list.find((item) => (item?.fullName || item?.name || '').toLowerCase() === ownerName.toLowerCase())
-        return owner?.id || null
-      } catch {
-        return null
-      }
-    })()
-    if (ownerTargetId) {
-      addNotification(
-        ownerTargetId,
-        'New Join Request',
-        `${request.userName} wants to join your classroom '${classroom.name}'`,
-        'join_request',
-        `/classrooms/${classroom.id}`,
-      )
+    if (!result.ok) {
+      showToast('Unable to send join request right now.', 'error')
+      return
     }
 
     showToast('Join request sent! Waiting for owner approval.', 'success')
+    if (typeof onActionComplete === 'function') onActionComplete()
+  }
+
+  const handleInvitationResponse = (decision) => {
+    if (!pendingInvitation) return
+    const response = respondToInvitation({ classroom, user, decision })
+    if (!response.ok) {
+      showToast('Unable to update invitation response.', 'error')
+      return
+    }
+    showToast(decision === 'accept' ? 'Invitation accepted.' : 'Invitation rejected.', decision === 'accept' ? 'success' : 'info')
     if (typeof onActionComplete === 'function') onActionComplete()
   }
 
@@ -175,6 +168,15 @@ export function ClassroomCard({ classroom, onActionComplete }) {
           <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
             Enter Classroom
           </Button>
+        ) : pendingInvitation ? (
+          <div className="grid grid-cols-2 gap-2">
+            <Button className="w-full" onClick={() => handleInvitationResponse('accept')}>
+              Accept Invite
+            </Button>
+            <Button className="w-full" variant="secondary" onClick={() => handleInvitationResponse('reject')}>
+              Reject Invite
+            </Button>
+          </div>
         ) : (
           <Button className="w-full" variant="secondary" onClick={handleJoinRequest} disabled={alreadyRequested}>
             {alreadyRequested ? 'Request Sent' : privacy === 'private' ? 'Request Access' : 'Request to Join'}

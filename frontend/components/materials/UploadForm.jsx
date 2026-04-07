@@ -324,6 +324,7 @@ export function UploadForm({ onSuccess, onCancel }) {
 
       showToast('Material uploaded and saved to MongoDB successfully.', 'success')
       resetForm()
+      window.dispatchEvent(new Event('stepup-materials-updated'))
       if (typeof onSuccess === 'function') {
         onSuccess(normalizedMaterial)
       }

@@ -1,5 +1,10 @@
 const User = require('../models/User');
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+
+function isBcryptHash(value) {
+  return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(value || ''));
+}
 
 /**
  * @desc    Register new user
@@ -9,9 +14,20 @@ const crypto = require('crypto');
 exports.register = async (req, res, next) => {
   try {
     const { name, email, password, role } = req.body;
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    const roleMap = {
+      student: 'Student',
+      tutor: 'Tutor',
+      representative: 'Representative',
+      rep: 'Representative',
+      lecturer: 'Lecturer',
+      admin: 'Admin'
+    };
+    const normalizedRole = roleMap[String(role || '').trim().toLowerCase()] || 'Student';
 
     // Validate required fields
-    if (!name || !email || !password) {
+    if (!name || !normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
         message: 'Please provide name, email and password'
@@ -19,7 +35,7 @@ exports.register = async (req, res, next) => {
     }
 
     // Check if user already exists
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({
         success: false,
@@ -30,9 +46,9 @@ exports.register = async (req, res, next) => {
     // Create user
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password,
-      role: role || 'Student' // Default to Student if not provided
+      role: normalizedRole
     });
 
     // Generate JWT token
@@ -65,9 +81,13 @@ exports.register = async (req, res, next) => {
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
+    const userName = req.body.name || req.body.fullName || req.body.username || '';
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    void userName;
 
     // Validate email and password
-    if (!email || !password) {
+    if (!normalizedEmail || !password) {
       return res.status(400).json({
         success: false,
         message: 'Please provide email and password'
@@ -75,22 +95,22 @@ exports.login = async (req, res, next) => {
     }
 
     // Find user and include password field
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email: normalizedEmail }).select('+password');
 
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid credentials'
+        message: 'Invalid email or password'
       });
     }
 
     // Check if password matches
-    const isMatch = await user.matchPassword(password);
+    const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid credentials'
+        message: 'Invalid email or password'
       });
     }
 
@@ -105,10 +125,10 @@ exports.login = async (req, res, next) => {
         user: {
           id: user._id,
           name: user.name,
+          fullName: user.name,
           email: user.email,
           role: user.role,
-          trustScore: user.trustScore,
-          isVerified: user.isVerified
+          trustScore: user.trustScore
         }
       }
     });
@@ -299,6 +319,83 @@ exports.resetPassword = async (req, res, next) => {
       data: {
         token: jwtToken
       }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Import legacy users from frontend localStorage into MongoDB
+ * @route   POST /api/auth/import-legacy-users
+ * @access  Public (development migration utility)
+ */
+exports.importLegacyUsers = async (req, res, next) => {
+  try {
+    const users = Array.isArray(req.body?.users) ? req.body.users : [];
+
+    if (users.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a non-empty users array'
+      });
+    }
+
+    const roleMap = {
+      student: 'Student',
+      tutor: 'Tutor',
+      representative: 'Representative',
+      rep: 'Representative',
+      lecturer: 'Lecturer',
+      admin: 'Admin'
+    };
+
+    const report = {
+      imported: 0,
+      skippedExisting: 0,
+      skippedInvalid: 0,
+      failed: 0,
+      failedUsers: []
+    };
+
+    for (const rawUser of users) {
+      const name = String(rawUser?.fullName || rawUser?.name || '').trim();
+      const email = String(rawUser?.email || '').trim().toLowerCase();
+      const plainPassword = String(rawUser?.password || '').trim();
+      const passwordHash = String(rawUser?.passwordHash || '').trim();
+      const password = passwordHash || plainPassword;
+      const hasValidPassword = isBcryptHash(passwordHash) || (plainPassword && plainPassword.length >= 6) || isBcryptHash(plainPassword);
+      const normalizedRole = roleMap[String(rawUser?.role || '').trim().toLowerCase()] || 'Student';
+
+      if (!name || !email || !password || !hasValidPassword) {
+        report.skippedInvalid += 1;
+        continue;
+      }
+
+      const exists = await User.findOne({ email });
+      if (exists) {
+        report.skippedExisting += 1;
+        continue;
+      }
+
+      try {
+        await User.create({
+          name,
+          email,
+          password,
+          role: normalizedRole
+        });
+        report.imported += 1;
+      } catch (error) {
+        report.failed += 1;
+        report.failedUsers.push({ email, reason: error.message });
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: 'Legacy user import completed',
+      data: report
     });
   } catch (error) {
     next(error);

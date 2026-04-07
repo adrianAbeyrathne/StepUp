@@ -2,6 +2,10 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
+function isBcryptHash(value) {
+  return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(value || ''));
+}
+
 const UserSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -53,7 +57,12 @@ const UserSchema = new mongoose.Schema({
 UserSchema.pre('save', async function(next) {
   // Only hash password if it has been modified
   if (!this.isModified('password')) {
-    next();
+    return next();
+  }
+
+  // Keep existing bcrypt hash values as-is (used by migration scripts).
+  if (isBcryptHash(this.password)) {
+    return next();
   }
 
   // Generate salt and hash password
@@ -93,8 +102,5 @@ UserSchema.methods.getResetPasswordToken = function() {
 
   return resetToken;
 };
-
-// Index for faster email lookups
-UserSchema.index({ email: 1 });
 
 module.exports = mongoose.model('User', UserSchema);
