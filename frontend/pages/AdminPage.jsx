@@ -10,12 +10,12 @@ import { AnalyticsPanel } from '../components/dashboards/AnalyticsPanel'
 
 export function AdminPage() {
   const navigate = useNavigate()
-  const { isTutor, isAdmin } = useAuth()
+  const { isAdmin } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') || 'overview'
 
   // Check authorization
-  const isAuthorized = isTutor || isAdmin
+  const isAuthorized = isAdmin
 
   // If not authorized, show access denied
   if (!isAuthorized) {
@@ -28,7 +28,7 @@ export function AdminPage() {
               <h2 className="text-lg font-semibold text-red-600">Access Denied</h2>
             </div>
             <p className="text-red-700 dark:text-red-200 mb-6">
-              Only tutors and admins can access the admin dashboard.
+              Access denied. Admins only.
             </p>
             <button
               onClick={() => navigate('/dashboard')}

@@ -22,17 +22,40 @@ exports.protect = async (req, res, next) => {
       });
     }
 
+    const normalizeRole = (role = 'Student') => {
+      const value = String(role || '').trim().toLowerCase();
+      if (value === 'tutor') return 'Tutor';
+      if (value === 'representative') return 'Representative';
+      if (value === 'lecturer') return 'Lecturer';
+      if (value === 'admin') return 'Admin';
+      return 'Student';
+    };
+
     // Handle mock tokens for development (format: mock_token_USER_ID)
     if (token.startsWith('mock_token_')) {
       const userId = token.replace('mock_token_', '');
-      
-      // For development, just create a simple mock user object
-      req.user = {
-        _id: userId,
-        name: 'Development User',
-        email: `dev_${userId}@stepup.local`,
-        role: 'Student'
-      };
+
+      // Prefer frontend-provided identity headers to map/create a persistent Mongo user.
+      const emailHeader = String(req.headers['x-user-email'] || '').trim().toLowerCase();
+      const nameHeader = String(req.headers['x-user-name'] || '').trim();
+      const roleHeader = String(req.headers['x-user-role'] || '').trim();
+
+      const email = emailHeader || `dev_${userId}@stepup.local`;
+      const name = nameHeader || 'Development User';
+      const role = normalizeRole(roleHeader || 'Student');
+
+      let user = await User.findOne({ email });
+      if (!user) {
+        // Create a deterministic development user so ObjectId references remain valid.
+        user = await User.create({
+          name,
+          email,
+          password: `DevPass@${userId}`,
+          role
+        });
+      }
+
+      req.user = user;
       return next();
     }
 

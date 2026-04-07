@@ -1,178 +1,154 @@
-import { motion } from 'framer-motion'
-import {
-  Upload,
-  BookOpen,
-  Clock,
-  ShieldCheck,
-  TrendingUp,
-  Bell,
-} from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
-import { mockMaterials, mockNotifications } from '../data/mockData'
-import { MaterialCard } from '../components/materials/MaterialCard'
-import { Button } from '../components/ui/Button'
+import { useMemo } from 'react'
+import { Bell, BookOpen, Building2, Plus, Upload } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { Button } from '../components/ui/Button'
+import { MaterialCard } from '../components/materials/MaterialCard'
+import { useAuth } from '../context/AuthContext'
+import { getCombinedMaterials, getNotificationsForCurrentUser, getUserDisplayName, normalizeStatus } from '../utils/contentWorkflow'
+
+function readCreatedClassrooms() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('createdClassrooms') || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
 
 export function Dashboard() {
-  const { currentUser, isStudent, isAdmin } = useAuth()
   const navigate = useNavigate()
+  const { currentUser } = useAuth()
+  const firstName = (currentUser?.fullName || currentUser?.name || 'Student').split(' ')[0]
 
-  const stats = [
-    {
-      label: 'Total Materials',
-      value: '1,248',
-      icon: BookOpen,
-      color: 'bg-blue-500',
-    },
-    {
-      label: 'Verified',
-      value: '856',
-      icon: ShieldCheck,
-      color: 'bg-emerald-500',
-    },
-    {
-      label: 'Pending Review',
-      value: '42',
-      icon: Clock,
-      color: 'bg-amber-500',
-    },
-  ]
+  const uploadedByMe = useMemo(() => {
+    const all = getCombinedMaterials({ includeHidden: true, includeRemoved: true })
+    const me = (currentUser?.fullName || currentUser?.name || '').toLowerCase()
+    return all.filter((material) => getUserDisplayName(material?.uploadedBy).toLowerCase() === me)
+  }, [currentUser?.fullName, currentUser?.name])
 
-  if (isStudent) {
-    stats.push({
-      label: 'Trust Score',
-      value: `${currentUser.trustScore}/100`,
-      icon: TrendingUp,
-      color: 'bg-violet-500',
+  const myClassrooms = useMemo(() => {
+    const list = readCreatedClassrooms()
+    return list.filter((classroom) => {
+      const ownerId = classroom.ownerId?.toString()
+      const userId = currentUser?.id?.toString()
+      const ownerName = (classroom.ownerName || '').toLowerCase()
+      const me = (currentUser?.fullName || currentUser?.name || '').toLowerCase()
+      return (ownerId && ownerId === userId) || ownerName === me
     })
-  }
+  }, [currentUser?.id, currentUser?.fullName, currentUser?.name])
 
-  const recentMaterials = mockMaterials.slice(0, 4)
+  const recentVerifiedInMyModules = useMemo(() => {
+    const materials = getCombinedMaterials()
+      .filter((material) => normalizeStatus(material.status) === 'Verified')
+      .sort((a, b) => new Date(b.createdAt || b.uploadedAt || b.uploadDate || 0) - new Date(a.createdAt || a.uploadedAt || a.uploadDate || 0))
+
+    const myModules = new Set([
+      ...uploadedByMe.map((material) => material.module),
+      ...myClassrooms.map((classroom) => classroom.module),
+    ])
+    const filtered = myModules.size > 0 ? materials.filter((material) => myModules.has(material.module)) : materials
+    return filtered.slice(0, 4)
+  }, [uploadedByMe, myClassrooms])
+
+  const unreadNotifications = useMemo(
+    () => getNotificationsForCurrentUser(currentUser).filter((item) => !item.isRead).slice(0, 3),
+    [currentUser],
+  )
 
   return (
-    <div className="space-y-8">
-      {/* Welcome Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white font-display">
-            Welcome back, {(currentUser.fullName || currentUser.name || 'User').split(' ')[0]}! 👋
-          </h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Here's what's happening in your academic circle today.
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <Button variant="secondary" onClick={() => navigate('/library')}>
-            Browse Library
-          </Button>
-          <Button
-            leftIcon={<Upload className="h-4 w-4" />}
-            onClick={() => navigate('/upload')}
-          >
-            Upload Material
-          </Button>
-        </div>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold text-gray-900 dark:text-white font-display">Welcome back, {firstName}! 👋</h1>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, index) => (
-          <motion.div
-            key={stat.label}
-            initial={{
-              opacity: 0,
-              y: 20,
-            }}
-            animate={{
-              opacity: 1,
-              y: 0,
-            }}
-            transition={{
-              delay: index * 0.1,
-            }}
-            className="bg-white dark:bg-gray-800 p-6 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div
-                className={`p-3 rounded-lg ${stat.color} bg-opacity-10 text-${stat.color.split('-')[1]}-600`}
-              >
-                <stat.icon className="h-6 w-6" />
-              </div>
-              {stat.label === 'Trust Score' && (
-                <div className="h-1.5 w-16 bg-gray-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-violet-500"
-                    style={{
-                      width: `${currentUser.trustScore}%`,
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white">
-              {stat.value}
-            </h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {stat.label}
-            </p>
-          </motion.div>
-        ))}
-      </div>
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <Button leftIcon={<Upload className="h-4 w-4" />} onClick={() => navigate('/upload')}>Upload Material</Button>
+        <Button variant="secondary" leftIcon={<BookOpen className="h-4 w-4" />} onClick={() => navigate('/library')}>Browse Library</Button>
+        <Button variant="secondary" leftIcon={<Building2 className="h-4 w-4" />} onClick={() => navigate('/classrooms')}>Create Classroom</Button>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Recent Materials */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-              Recent Uploads
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate('/library')}
-            >
-              View All
-            </Button>
+      <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">My Uploaded Materials</h2>
+          <span className="px-2.5 py-1 rounded-full text-xs bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+            {uploadedByMe.length}
+          </span>
+        </div>
+        {uploadedByMe.length === 0 ? (
+          <div className="space-y-3">
+            <p className="text-gray-500 dark:text-gray-400">You haven't uploaded any materials yet</p>
+            <Button leftIcon={<Upload className="h-4 w-4" />} onClick={() => navigate('/upload')}>Upload Material</Button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {recentMaterials.map((material) => (
-              <MaterialCard key={material.id} material={material} />
+        ) : (
+          <div className="space-y-3">
+            {uploadedByMe.slice(0, 3).map((material) => (
+              <div key={material.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+                <p className="font-medium text-gray-900 dark:text-white">{material.title}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{material.module}</p>
+              </div>
+            ))}
+            <button onClick={() => navigate('/library')} className="text-sm text-primary-600 hover:underline">View All</button>
+          </div>
+        )}
+      </section>
+
+      <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">My Classrooms</h2>
+          <span className="px-2.5 py-1 rounded-full text-xs bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+            {myClassrooms.length}
+          </span>
+        </div>
+        {myClassrooms.length === 0 ? (
+          <div className="space-y-3">
+            <p className="text-gray-500 dark:text-gray-400">No classrooms yet</p>
+            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => navigate('/classrooms')}>Create Classroom</Button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {myClassrooms.slice(0, 3).map((classroom) => (
+              <div key={classroom.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+                <p className="font-medium text-gray-900 dark:text-white">{classroom.name}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">{classroom.module}</p>
+              </div>
+            ))}
+            <button onClick={() => navigate('/classrooms')} className="text-sm text-primary-600 hover:underline">View All</button>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Recent Materials In My Modules</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {recentVerifiedInMyModules.map((material) => (
+            <MaterialCard key={material.id} material={material} />
+          ))}
+        </div>
+      </section>
+
+      <section className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Notifications Summary</h2>
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent('open-notifications-panel'))}
+            className="text-sm text-primary-600 hover:underline"
+          >
+            View All
+          </button>
+        </div>
+        {unreadNotifications.length === 0 ? (
+          <p className="text-gray-500 dark:text-gray-400">No unread notifications.</p>
+        ) : (
+          <div className="space-y-2">
+            {unreadNotifications.map((notification) => (
+              <div key={notification.id} className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 p-3">
+                <p className="text-sm text-gray-900 dark:text-white">{notification.message}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{new Date(notification.createdAt).toLocaleString()}</p>
+              </div>
             ))}
           </div>
-        </div>
-
-        {/* Activity Feed */}
-        <div className="space-y-6">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            Recent Activity
-          </h2>
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <div className="space-y-6">
-              {mockNotifications.map((notification, index) => (
-                <div key={notification.id} className="flex gap-4 relative">
-                  {index !== mockNotifications.length - 1 && (
-                    <div className="absolute left-[11px] top-8 bottom-[-24px] w-0.5 bg-gray-100 dark:bg-gray-700" />
-                  )}
-                  <div className="relative z-10 bg-primary-50 dark:bg-primary-900/20 p-1.5 rounded-full h-fit">
-                    <Bell className="h-3 w-3 text-primary-600" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
-                      {notification.title}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      {notification.message}
-                    </p>
-                    <span className="text-[10px] text-gray-400 mt-1 block">
-                      {new Date(notification.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+        )}
+      </section>
     </div>
   )
 }

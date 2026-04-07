@@ -5,6 +5,7 @@ import {
   User,
   BookOpen,
   ShieldCheck,
+  Users,
 } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -39,6 +40,12 @@ export function RegisterPage() {
       title: 'Tutor',
       icon: BookOpen,
       desc: 'Host sessions and share knowledge.',
+    },
+    {
+      id: 'representative',
+      title: 'Representative',
+      icon: Users,
+      desc: 'Support classrooms and coordinate peers.',
     },
     {
       id: 'admin',

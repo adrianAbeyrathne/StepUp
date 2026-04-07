@@ -1,90 +1,84 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const MaterialSchema = new mongoose.Schema({
+const materialSchema = new mongoose.Schema({
   title: {
     type: String,
-    required: [true, 'Please provide a title'],
+    required: [true, 'Title is required'],
     trim: true,
-    maxlength: [200, 'Title cannot exceed 200 characters']
+    minlength: [5, 'Title must be at least 5 characters'],
+    maxlength: [100, 'Title cannot exceed 100 characters']
   },
   description: {
     type: String,
-    trim: true,
-    maxlength: [1000, 'Description cannot exceed 1000 characters']
+    required: [true, 'Description is required'],
+    trim: true
   },
   module: {
     type: String,
-    required: [true, 'Please provide a module'],
+    required: [true, 'Module is required'],
     trim: true
   },
   year: {
-    type: Number,
-    required: [true, 'Please provide a year']
+    type: String,
+    required: [true, 'Year is required'],
+    enum: ['Year 1', 'Year 2', 'Year 3']
   },
   topic: {
     type: String,
-    trim: true
+    required: [true, 'Topic is required'],
+    trim: true,
+    minlength: [3, 'Topic must be at least 3 characters']
   },
   contentType: {
     type: String,
-    required: [true, 'Please provide a content type'],
-    enum: {
-      values: ['Notes', 'Past Papers', 'Recordings', 'Summaries'],
-      message: '{VALUE} is not a valid content type'
-    }
+    required: [true, 'Content type is required'],
+    enum: ['Notes', 'Past Papers', 'Recordings', 'Summaries']
   },
   fileUrl: {
     type: String,
     required: [true, 'File URL is required']
   },
+  fileName: {
+    type: String,
+    required: [true, 'File name is required']
+  },
+  fileSize: {
+    type: String
+  },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'Uploader is required']
+  },
+  uploaderRole: {
+    type: String,
+    enum: ['student', 'tutor', 'representative', 'admin']
   },
   status: {
     type: String,
-    enum: ['Pending', 'Verified', 'Rejected', 'Under Review'],
-    default: 'Pending'
+    default: 'Pending Verification',
+    enum: [
+      'Pending Verification',
+      'Verified',
+      'Rejected',
+      'Under Review',
+      'Flagged'
+    ]
   },
-  downloadCount: {
-    type: Number,
-    default: 0,
-    min: 0
+  verifiedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
   },
-  currentVersion: {
-    type: Number,
-    default: 1,
-    min: 1
-  },
-  isHidden: {
-    type: Boolean,
-    default: false
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  },
-  updatedAt: {
-    type: Date,
-    default: Date.now
-  }
-});
+  verifiedAt: { type: Date },
+  rejectionReason: { type: String },
+  downloadCount: { type: Number, default: 0 },
+  currentVersion: { type: Number, default: 1 },
+  isHidden: { type: Boolean, default: false }
+}, { timestamps: true })
 
-// Update updatedAt on save
-MaterialSchema.pre('save', function(next) {
-  this.updatedAt = Date.now();
-  next();
-});
+materialSchema.index({ uploadedBy: 1 })
+materialSchema.index({ status: 1 })
+materialSchema.index({ module: 1 })
+materialSchema.index({ isHidden: 1 })
 
-// Indexes for faster queries
-MaterialSchema.index({ uploadedBy: 1 });
-MaterialSchema.index({ status: 1 });
-MaterialSchema.index({ module: 1, year: 1, contentType: 1 });
-MaterialSchema.index({ createdAt: -1 });
-MaterialSchema.index({ downloadCount: -1 });
-
-// Text index for search functionality
-MaterialSchema.index({ title: 'text', description: 'text' });
-
-module.exports = mongoose.model('Material', MaterialSchema);
+module.exports = mongoose.model('Material', materialSchema)

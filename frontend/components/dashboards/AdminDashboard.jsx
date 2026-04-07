@@ -16,6 +16,12 @@ import { Button } from '../ui/Button'
 import { useNavigate } from 'react-router-dom'
 import { mockUsers, mockMaterials, mockReports, mockSessions, mockClassrooms } from '../../data/mockData'
 
+function getUploaderName(uploadedBy) {
+  if (!uploadedBy) return 'Unknown User'
+  if (typeof uploadedBy === 'string') return uploadedBy
+  return uploadedBy.fullName || uploadedBy.name || uploadedBy.email || 'Unknown User'
+}
+
 export function AdminDashboard() {
   const navigate = useNavigate()
 
@@ -179,7 +185,7 @@ export function AdminDashboard() {
                             {material.title}
                           </h3>
                           <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                            by {material.uploadedBy.name}
+                            by {getUploaderName(material.uploadedBy)}
                           </p>
                           <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">
                             {material.module} • {material.contentType}

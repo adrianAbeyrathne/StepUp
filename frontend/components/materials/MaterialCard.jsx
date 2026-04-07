@@ -1,217 +1,191 @@
-import React from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import {
-  FileText,
-  BookOpen,
-  Video,
-  AlignLeft,
-  Download,
-  MoreVertical,
-  Star,
-  AlertTriangle,
-} from 'lucide-react'
+import { BookOpen, Download } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { StatusBadge } from './StatusBadge'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
-import { useNavigate } from 'react-router-dom'
+import { showToast } from '../ui/Toast'
+import { useAuth } from '../../context/AuthContext'
+import {
+  buildMaterialPlaceholderContent,
+  canDownloadVerifiedMaterial,
+  incrementMaterialDownloadCount,
+  triggerTextDownload,
+} from '../../utils/fileDownload'
+
+function normalizeType(type) {
+  const raw = (type || '').toString().toLowerCase().trim()
+  if (raw === 'past papers' || raw === 'past-paper' || raw === 'past-papers') return 'Past Papers'
+  if (raw === 'recording' || raw === 'recordings') return 'Recordings'
+  if (raw === 'summary' || raw === 'summaries') return 'Summaries'
+  return 'Notes'
+}
+
+function normalizeStatus(status) {
+  const raw = (status || '').toString().toLowerCase().trim()
+  if (raw === 'verified') return 'Verified'
+  if (raw === 'rejected') return 'Rejected'
+  if (raw === 'pending verification' || raw === 'pending') return 'Pending Verification'
+  return status || 'Pending Verification'
+}
+
+function getUploaderName(uploadedBy) {
+  if (!uploadedBy) return 'Unknown User'
+  if (typeof uploadedBy === 'string') return uploadedBy
+  return uploadedBy.fullName || uploadedBy.name || 'Unknown User'
+}
+
+function getUploadDate(material) {
+  if (material.uploadDate) return material.uploadDate
+  if (material.uploadedAt) {
+    const parsed = new Date(material.uploadedAt)
+    if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleDateString('en-GB')
+  }
+  return '-'
+}
 
 export function MaterialCard({ material, viewMode = 'grid' }) {
   const navigate = useNavigate()
-  const icons = {
-    notes: FileText,
-    'past-papers': BookOpen,
-    recordings: Video,
-    summaries: AlignLeft,
+  const { currentUser } = useAuth()
+  const verifiedForDownload = canDownloadVerifiedMaterial(material, currentUser)
+  const [displayDownloadCount, setDisplayDownloadCount] = useState(Number(material?.downloadCount) || 0)
+
+  useEffect(() => {
+    setDisplayDownloadCount(Number(material?.downloadCount) || 0)
+  }, [material?.id, material?.downloadCount])
+
+  const onDownload = (event) => {
+    event.stopPropagation()
+
+    if (!verifiedForDownload) {
+      showToast('This material is not yet verified for download', 'error')
+      return
+    }
+
+    const content = buildMaterialPlaceholderContent(material)
+    const fallbackName = `${material?.title || 'material'}.txt`
+    const fileName = material?.fileName || fallbackName
+    triggerTextDownload(content, fileName)
+
+    const nextCount = incrementMaterialDownloadCount(material?.id)
+    setDisplayDownloadCount(nextCount)
+    showToast(`Downloading ${fileName}...`, 'info')
   }
 
-  // Content type colors
-  const contentTypeColors = {
-    notes: { bg: 'bg-blue-50 dark:bg-blue-900/20', icon: 'text-blue-600 dark:text-blue-400', badge: 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' },
-    'past-papers': { bg: 'bg-purple-50 dark:bg-purple-900/20', icon: 'text-purple-600 dark:text-purple-400', badge: 'bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300' },
-    recordings: { bg: 'bg-red-50 dark:bg-red-900/20', icon: 'text-red-600 dark:text-red-400', badge: 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300' },
-    summaries: { bg: 'bg-green-50 dark:bg-green-900/20', icon: 'text-green-600 dark:text-green-400', badge: 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' },
+  const type = normalizeType(material?.contentType)
+  const status = normalizeStatus(material?.status)
+  const year = material?.year || 'Year 1'
+
+  const typeStyles = {
+    Notes: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+    'Past Papers': 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+    Recordings: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+    Summaries: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
   }
 
-  // Status border colors
-  const statusBorderColors = {
-    'pending': 'border-l-4 border-amber-400',
-    'verified': 'border-l-4 border-emerald-400',
-    'rejected': 'border-l-4 border-red-400',
-    'flagged': 'border-l-4 border-orange-400',
-    'under-review': 'border-l-4 border-blue-400',
-    'Pending': 'border-l-4 border-amber-400',
-    'Pending Verification': 'border-l-4 border-amber-400',
-    'Verified': 'border-l-4 border-emerald-400',
-    'Rejected': 'border-l-4 border-red-400',
-    'Under Review': 'border-l-4 border-blue-400',
+  const statusBorders = {
+    'Pending Verification': 'border-l-4 border-l-amber-400',
+    Verified: 'border-l-4 border-l-emerald-500',
+    Rejected: 'border-l-4 border-l-red-500',
   }
 
-  const Icon = icons[material.contentType]
-  const colors = contentTypeColors[material.contentType] || contentTypeColors.notes
-  const borderColor = statusBorderColors[material.status] || 'border-l-4 border-gray-300'
-  
-  const handleCardClick = () => {
-    navigate(`/library/${material.id}`)
-  }
+  const borderClass = statusBorders[status] || 'border-l-4 border-l-gray-300'
+
   if (viewMode === 'list') {
     return (
       <motion.div
-        layout
-        initial={{
-          opacity: 0,
-          y: 20,
-        }}
-        animate={{
-          opacity: 1,
-          y: 0,
-        }}
-        whileHover={{
-          y: -2,
-          boxShadow:
-            '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
-        }}
-        className={`bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 ${borderColor} p-4 flex items-center gap-4 cursor-pointer relative overflow-hidden group`}
-        onClick={handleCardClick}
+        whileHover={{ y: -2 }}
+        className={`rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 cursor-pointer ${borderClass}`}
+        onClick={() => navigate(`/library/${material.id}`)}
       >
-        {material.isFlagged && (
-          <div className="absolute top-0 right-0 p-2 bg-orange-100 dark:bg-orange-900/30 rounded-bl-xl z-10">
-            <AlertTriangle className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-          </div>
-        )}
-
-        <div className={`h-12 w-12 rounded-lg ${colors.bg} flex items-center justify-center flex-shrink-0 ${colors.icon}`}>
-          <Icon className="h-6 w-6" />
-        </div>
-
-        <div className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
-          <div className="md:col-span-2">
-            <h3 className="font-semibold text-gray-900 dark:text-white truncate">
-              {material.title}
-            </h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
-              {material.module} • {material.year}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 mb-2">
+              <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${typeStyles[type]}`}>{type}</span>
+              <StatusBadge status={status} />
+            </div>
+            <h3 className="font-semibold text-gray-900 dark:text-white line-clamp-2">{material.title}</h3>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1 flex items-center gap-1">
+              <BookOpen className="h-4 w-4" />
+              {material.module}
             </p>
           </div>
+          <span className="px-2 py-1 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300">{year}</span>
+        </div>
 
-          <div className="flex items-center gap-2">
-            <StatusBadge status={material.status} />
-          </div>
-
-          <div className="flex items-center justify-end gap-4 text-sm text-gray-500 dark:text-gray-400">
-            <div className="flex items-center gap-1">
-              <Star className="h-4 w-4 text-yellow-400 fill-current" />
-              <span>{material.rating}</span>
+        <div className="mt-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Avatar name={getUploaderName(material.uploadedBy)} src={material?.uploadedBy?.avatar} size="sm" />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-gray-900 dark:text-white truncate">{getUploaderName(material.uploadedBy)}</p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">{getUploadDate(material)}</p>
             </div>
-            <div className="flex items-center gap-1">
-              <Download className="h-4 w-4" />
-              <span>{material.downloadCount}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1">
+              <Download className="h-3.5 w-3.5" />
+              {displayDownloadCount}
             </div>
             <Button
-              variant="ghost"
               size="sm"
-              className="h-8 w-8 p-0"
-              onClick={(e) => e.stopPropagation()}
+              variant="secondary"
+              onClick={onDownload}
+              disabled={!verifiedForDownload}
+              title={!verifiedForDownload ? 'This material must be verified before downloading' : 'Download material'}
             >
-              <MoreVertical className="h-4 w-4" />
+              Download
             </Button>
           </div>
         </div>
       </motion.div>
     )
   }
+
   return (
     <motion.div
-      layout
-      initial={{
-        opacity: 0,
-        scale: 0.95,
-      }}
-      animate={{
-        opacity: 1,
-        scale: 1,
-      }}
-      whileHover={{
-        y: -5,
-        boxShadow:
-          '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
-      }}
-      className={`bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 ${borderColor} p-5 flex flex-col h-full cursor-pointer relative overflow-hidden group`}
-      onClick={handleCardClick}
+      whileHover={{ y: -4 }}
+      className={`rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 h-full cursor-pointer transition-shadow hover:shadow-lg ${borderClass}`}
+      onClick={() => navigate(`/library/${material.id}`)}
     >
-      {material.isFlagged && (
-        <div className="absolute inset-0 bg-orange-50/50 dark:bg-orange-900/10 z-0 pointer-events-none" />
-      )}
+      <div className="flex items-start justify-between gap-2">
+        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${typeStyles[type]}`}>{type}</span>
+        <StatusBadge status={status} />
+      </div>
 
-      <div className="flex justify-between items-start mb-4 relative z-10">
-        <div className={`flex items-center gap-2 px-3 py-1 rounded-lg ${colors.badge}`}>
-          <div className={`h-4 w-4 rounded flex items-center justify-center ${colors.bg}`}>
-            <Icon className={`h-3 w-3 ${colors.icon}`} />
+      <h3 className="mt-3 text-base font-semibold text-gray-900 dark:text-white line-clamp-2 min-h-[3rem]">{material.title}</h3>
+
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400 flex items-center gap-1">
+        <BookOpen className="h-4 w-4" />
+        {material.module}
+      </p>
+
+      <div className="mt-2">
+        <span className="px-2 py-1 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300">{year}</span>
+      </div>
+
+      <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Avatar name={getUploaderName(material.uploadedBy)} src={material?.uploadedBy?.avatar} size="sm" />
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-gray-900 dark:text-white truncate">{getUploaderName(material.uploadedBy)}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">{getUploadDate(material)}</p>
           </div>
-          <span className="text-xs font-semibold capitalize">
-            {material.contentType === 'past-papers' ? 'Past Papers' : 
-             material.contentType === 'notes' ? 'Notes' : 
-             material.contentType === 'recordings' ? 'Recordings' : 
-             'Summaries'}
-          </span>
         </div>
-        <div className="flex gap-2">
-          {material.isFlagged && (
-            <span className="p-1 rounded bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400">
-              <AlertTriangle className="h-4 w-4" />
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <MoreVertical className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
-      <div className="mb-4 flex-1 relative z-10">
-        <h3 className="font-semibold text-lg text-gray-900 dark:text-white mb-1 line-clamp-2">
-          {material.title}
-        </h3>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
-          {material.module}
-        </p>
-        <div className="flex flex-wrap gap-2 mb-3">
-          <StatusBadge status={material.status} />
-          <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-xs text-gray-600 dark:text-gray-300">
-            {material.year}
-          </span>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between pt-4 border-t border-gray-100 dark:border-gray-700 relative z-10">
         <div className="flex items-center gap-2">
-          <Avatar
-            name={material.uploadedBy?.name || 'Unknown'}
-            src={material.uploadedBy?.avatar}
-            size="sm"
-          />
-          <div className="flex flex-col">
-            <span className="text-xs font-medium text-gray-900 dark:text-white">
-              {material.uploadedBy?.name || 'Unknown'}
-            </span>
-            <span className="text-[10px] text-gray-500">
-              {new Date(material.uploadedAt).toLocaleDateString()}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
-          <div className="flex items-center gap-1">
-            <Star className="h-3.5 w-3.5 text-yellow-400 fill-current" />
-            <span>{material.rating}</span>
-          </div>
-          <div className="flex items-center gap-1">
+          <div className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1">
             <Download className="h-3.5 w-3.5" />
-            <span>{material.downloadCount}</span>
+            {displayDownloadCount}
           </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onDownload}
+            disabled={!verifiedForDownload}
+            title={!verifiedForDownload ? 'This material must be verified before downloading' : 'Download material'}
+          >
+            Download
+          </Button>
         </div>
       </div>
     </motion.div>

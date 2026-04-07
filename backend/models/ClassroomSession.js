@@ -1,48 +1,57 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const ClassroomSessionSchema = new mongoose.Schema({
+const classroomSessionSchema = new mongoose.Schema({
   classroomId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Classroom',
-    required: true
+    required: [true, 'Classroom ID is required']
   },
   scheduledBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'Scheduler is required']
   },
   title: {
     type: String,
-    required: [true, 'Please provide a title'],
+    required: [true, 'Session title is required'],
     trim: true,
-    maxlength: [200, 'Title cannot exceed 200 characters']
+    minlength: [3, 'Title must be at least 3 characters']
   },
-  description: {
-    type: String,
-    trim: true,
-    maxlength: [1000, 'Description cannot exceed 1000 characters']
-  },
+  description: { type: String },
   date: {
     type: Date,
-    required: [true, 'Please provide a date']
+    required: [true, 'Date is required']
   },
-  time: {
+  startTime: {
     type: String,
-    required: [true, 'Please provide a time']
+    required: [true, 'Start time is required']
+  },
+  endTime: {
+    type: String,
+    required: [true, 'End time is required']
   },
   duration: {
     type: Number,
-    required: [true, 'Please provide duration in minutes'],
-    min: [1, 'Duration must be at least 1 minute']
+    required: [true, 'Duration is required']
   },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  }
-});
+  meetingLink: { type: String },
+  participants: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  }],
+  status: {
+    type: String,
+    default: 'upcoming',
+    enum: ['upcoming', 'completed', 'cancelled']
+  },
+  isCompleted: { type: Boolean, default: false }
+}, { timestamps: true })
 
-// Indexes
-ClassroomSessionSchema.index({ classroomId: 1, date: 1 });
-ClassroomSessionSchema.index({ scheduledBy: 1 });
+classroomSessionSchema.index({ classroomId: 1 })
+classroomSessionSchema.index({ date: 1 })
+classroomSessionSchema.index({ scheduledBy: 1 })
 
-module.exports = mongoose.model('ClassroomSession', ClassroomSessionSchema);
+module.exports = mongoose.model(
+  'ClassroomSession',
+  classroomSessionSchema
+)

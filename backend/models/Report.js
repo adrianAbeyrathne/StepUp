@@ -1,6 +1,6 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const ReportSchema = new mongoose.Schema({
+const reportSchema = new mongoose.Schema({
   materialId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Material',
@@ -9,41 +9,42 @@ const ReportSchema = new mongoose.Schema({
   reportedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: [true, 'Reporter ID is required']
+    required: [true, 'Reporter is required']
   },
   reason: {
     type: String,
-    required: [true, 'Please provide a reason for reporting'],
-    enum: {
-      values: ['Incorrect Content', 'Inappropriate', 'Duplicate', 'Copyright Issue', 'Other'],
-      message: '{VALUE} is not a valid report reason'
-    }
+    required: [true, 'Reason is required'],
+    enum: [
+      'Incorrect Content',
+      'Inappropriate',
+      'Duplicate',
+      'Copyright Issue',
+      'Other'
+    ]
+  },
+  comments: {
+    type: String,
+    maxlength: [300, 'Comments cannot exceed 300 characters']
   },
   status: {
     type: String,
-    enum: ['Pending', 'Reviewed', 'Resolved'],
-    default: 'Pending'
+    default: 'Pending',
+    enum: ['Pending', 'Reviewed', 'Resolved']
   },
   adminAction: {
     type: String,
-    enum: ['None', 'Approved', 'Hidden', 'Removed'],
-    default: 'None'
+    default: 'None',
+    enum: ['None', 'Approved', 'Hidden', 'Removed']
   },
-  additionalInfo: {
-    type: String,
-    trim: true,
-    maxlength: [500, 'Additional information cannot exceed 500 characters']
+  reviewedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
   },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  }
-});
+  reviewedAt: { type: Date }
+}, { timestamps: true })
 
-// Indexes for faster queries
-ReportSchema.index({ materialId: 1 });
-ReportSchema.index({ reportedBy: 1 });
-ReportSchema.index({ status: 1 });
-ReportSchema.index({ createdAt: -1 });
+reportSchema.index({ materialId: 1 })
+reportSchema.index({ status: 1 })
+reportSchema.index({ reportedBy: 1 })
 
-module.exports = mongoose.model('Report', ReportSchema);
+module.exports = mongoose.model('Report', reportSchema)

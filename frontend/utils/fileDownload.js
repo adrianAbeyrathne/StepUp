@@ -93,3 +93,88 @@ export function formatFileSize(bytes) {
   
   return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i]
 }
+
+function normalizeStatus(status) {
+  const raw = String(status || '').trim().toLowerCase()
+  if (raw === 'verified') return 'Verified'
+  if (raw === 'rejected') return 'Rejected'
+  if (raw === 'under review' || raw === 'under-review') return 'Under Review'
+  return 'Pending Verification'
+}
+
+function uploaderLabel(uploadedBy) {
+  if (!uploadedBy) return 'Unknown User'
+  if (typeof uploadedBy === 'string') return uploadedBy
+  return uploadedBy.fullName || uploadedBy.name || uploadedBy.email || 'Unknown User'
+}
+
+export function canDownloadVerifiedMaterial(material, currentUser) {
+  const isVerified = normalizeStatus(material?.status) === 'Verified'
+  const isLoggedIn = !!currentUser
+  return isVerified && isLoggedIn
+}
+
+export function buildMaterialPlaceholderContent(material) {
+  const uploadedBy = uploaderLabel(material?.uploadedBy)
+  const lines = [
+    'StepUp Academic Platform',
+    '========================',
+    `Title: ${material?.title || '-'}`,
+    `Module: ${material?.module || '-'}`,
+    `Year: ${material?.year || '-'}`,
+    `Topic: ${material?.topic || '-'}`,
+    `Content Type: ${material?.contentType || '-'}`,
+    `Uploaded By: ${uploadedBy}`,
+    `Upload Date: ${material?.uploadDate || '-'}`,
+    `Verified By: ${material?.verifiedBy || '-'}`,
+    `Version: ${material?.version || 1}`,
+    '========================',
+    `This is a placeholder for: ${material?.fileName || material?.title || 'material.txt'}`,
+  ]
+  return `${lines.join('\n')}\n`
+}
+
+export function triggerTextDownload(content, fileName) {
+  const blob = new Blob([content], { type: 'text/plain' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName || 'material.txt'
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+export function incrementMaterialDownloadCount(materialId) {
+  if (!materialId) return 0
+
+  let persistedCount = 0
+  try {
+    const uploadedRaw = localStorage.getItem('uploadedMaterials')
+    const uploadedParsed = JSON.parse(uploadedRaw || '[]')
+    const uploaded = Array.isArray(uploadedParsed) ? uploadedParsed : []
+    const nextUploaded = uploaded.map((item) => {
+      if (item?.id?.toString() !== materialId?.toString()) return item
+      persistedCount = (Number(item.downloadCount) || 0) + 1
+      return { ...item, downloadCount: persistedCount }
+    })
+    if (nextUploaded.length > 0) {
+      localStorage.setItem('uploadedMaterials', JSON.stringify(nextUploaded))
+    }
+  } catch {
+    // ignore parse/write errors
+  }
+
+  try {
+    const countsRaw = localStorage.getItem('materialDownloadCounts')
+    const countsParsed = JSON.parse(countsRaw || '{}')
+    const map = countsParsed && typeof countsParsed === 'object' ? countsParsed : {}
+    const nextCount = persistedCount > 0 ? persistedCount : (Number(map[materialId]) || 0) + 1
+    map[materialId] = nextCount
+    localStorage.setItem('materialDownloadCounts', JSON.stringify(map))
+    return nextCount
+  } catch {
+    return persistedCount
+  }
+}

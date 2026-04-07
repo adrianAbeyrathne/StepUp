@@ -28,7 +28,7 @@ const storage = multer.diskStorage({
 
 // File filter - validate file types
 const fileFilter = (req, file, cb) => {
-  const allowedTypes = /pdf|doc|docx|mp3|mp4/;
+  const allowedTypes = /pdf|doc|docx|ppt|pptx|mp3|mp4|png|jpg|jpeg/;
   const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
   const mimetype = allowedTypes.test(file.mimetype);
 
@@ -61,14 +61,14 @@ exports.uploadMaterial = async (req, res, next) => {
     const { title, description, module, year, topic, contentType } = req.body;
 
     // Validate required fields
-    if (!title || !module || !year || !contentType) {
+    if (!title || !description || !module || !year || !topic || !contentType) {
       // Delete uploaded file if validation fails
       if (req.file) {
         fs.unlinkSync(req.file.path);
       }
       return res.status(400).json({
         success: false,
-        message: 'Please provide title, module, year, and contentType'
+        message: 'Please provide title, description, module, year, topic, and contentType'
       });
     }
 
@@ -103,8 +103,11 @@ exports.uploadMaterial = async (req, res, next) => {
       topic,
       contentType,
       fileUrl: req.file.path.replace(/\\/g, '/'), // Normalize path separators
+      fileName: req.file.originalname,
+      fileSize: `${Math.round(req.file.size / 1024)} KB`,
       uploadedBy: req.user._id,
-      status: 'Pending',
+      uploaderRole: String(req.user.role || 'student').toLowerCase(),
+      status: 'Pending Verification',
       currentVersion: 1
     });
 
@@ -113,6 +116,8 @@ exports.uploadMaterial = async (req, res, next) => {
       materialId: material._id,
       versionNumber: 1,
       fileUrl: material.fileUrl,
+      fileName: material.fileName,
+      fileSize: material.fileSize,
       changelog: 'Initial upload',
       uploadedBy: req.user._id
     });

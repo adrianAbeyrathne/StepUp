@@ -1,47 +1,53 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const NotificationSchema = new mongoose.Schema({
+const notificationSchema = new mongoose.Schema({
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'User ID is required']
+  },
+  title: {
+    type: String,
+    required: [true, 'Title is required']
   },
   message: {
     type: String,
-    required: [true, 'Please provide a message'],
-    trim: true
+    required: [true, 'Message is required']
   },
   type: {
     type: String,
-    required: [true, 'Please provide a notification type'],
-    enum: {
-      values: [
-        'VerificationUpdate',
-        'ClassroomInvite',
-        'MaterialUpdate',
-        'NewVersion',
-        'Report',
-        'JoinRequest'
-      ],
-      message: '{VALUE} is not a valid notification type'
-    }
+    required: [true, 'Type is required'],
+    enum: [
+      'material',
+      'verified',
+      'rejected',
+      'new_version',
+      'classroom',
+      'session',
+      'join_request',
+      'join_approved',
+      'join_rejected',
+      'event_invite',
+      'report',
+      'system'
+    ]
   },
-  isRead: {
-    type: Boolean,
-    default: false
-  },
-  metadata: {
-    type: mongoose.Schema.Types.Mixed,
-    default: {}
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
+  link: { type: String },
+  isRead: { type: Boolean, default: false },
+  readAt: { type: Date },
+  relatedId: { type: mongoose.Schema.Types.ObjectId },
+  relatedType: {
+    type: String,
+    enum: ['material', 'classroom', 'session', 'report']
   }
-});
+}, { timestamps: true })
 
-// Compound index for efficient queries
-NotificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 });
-NotificationSchema.index({ userId: 1, createdAt: -1 });
+notificationSchema.index({ userId: 1 })
+notificationSchema.index({ isRead: 1 })
+notificationSchema.index({ type: 1 })
+notificationSchema.index({ createdAt: -1 })
 
-module.exports = mongoose.model('Notification', NotificationSchema);
+module.exports = mongoose.model(
+  'Notification',
+  notificationSchema
+)

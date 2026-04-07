@@ -5,8 +5,8 @@ import {
   LayoutDashboard,
   Library,
   Upload,
-  Bell,
   ShieldCheck,
+  BarChart3,
   Users,
   FileText,
   DollarSign,
@@ -20,11 +20,12 @@ import { Avatar } from '../ui/Avatar'
 export function Sidebar({ isOpen, setIsOpen }) {
   const { currentUser, isStudent, isTutor, isRep, isAdmin } =
     useAuth()
+  const dashboardPath = isAdmin ? '/admin-dashboard' : isTutor ? '/tutor-dashboard' : '/dashboard'
   const navItems = [
     {
       name: 'Dashboard',
       icon: LayoutDashboard,
-      path: '/dashboard',
+      path: dashboardPath,
     },
     {
       name: 'Materials Library',
@@ -40,11 +41,6 @@ export function Sidebar({ isOpen, setIsOpen }) {
       name: 'Sessions',
       icon: Calendar,
       path: '/sessions',
-    },
-    {
-      name: 'Notifications',
-      icon: Bell,
-      path: '/notifications',
     },
   ]
   if (isStudent) {
@@ -83,6 +79,11 @@ export function Sidebar({ isOpen, setIsOpen }) {
         path: '/admin/moderation',
       },
       {
+        name: 'Analytics',
+        icon: BarChart3,
+        path: '/admin/analytics',
+      },
+      {
         name: 'User Management',
         icon: Users,
         path: '/admin/users',
@@ -91,15 +92,6 @@ export function Sidebar({ isOpen, setIsOpen }) {
         name: 'Revenue',
         icon: DollarSign,
         path: '/admin/revenue',
-      },
-    )
-  }
-  if (isTutor) {
-    navItems.push(
-      {
-        name: 'Verification',
-        icon: ShieldCheck,
-        path: '/admin/moderation',
       },
     )
   }

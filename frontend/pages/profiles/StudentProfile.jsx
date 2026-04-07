@@ -1,289 +1,176 @@
-import { motion } from 'framer-motion'
-import { useAuth } from '../../context/AuthContext'
-import { Avatar } from '../../components/ui/Avatar'
+import { useMemo, useState } from 'react'
 import { Button } from '../../components/ui/Button'
-import {
-  Settings,
-  MapPin,
-  Calendar,
-  ShieldCheck,
-  BookOpen,
-  Users,
-  Clock,
-  Award,
-  Mail,
-  Hash,
-} from 'lucide-react'
-import { mockMaterials, mockClassrooms, mockSessions } from '../../data/mockData'
+import { Avatar } from '../../components/ui/Avatar'
+import { Badge } from '../../components/ui/Badge'
+import { showToast } from '../../components/ui/Toast'
+import { useAuth } from '../../context/AuthContext'
+import { NotificationSettings } from '../../components/profile/NotificationSettings'
+import { getUserDisplayName } from '../../utils/contentWorkflow'
+
+const PROGRAMMES = [
+  'BSc (Hons) in Information Technology',
+  'BSc in Computer Science',
+  'BSc in Software Engineering',
+  'BSc in Networking & Cybersecurity',
+  'HND in Information Technology',
+]
+
+const YEARS = ['Year 1', 'Year 2', 'Year 3']
+
+function readList(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function updateUserInStorage(updatedUser) {
+  localStorage.setItem('currentUser', JSON.stringify(updatedUser))
+  const users = readList('registeredUsers')
+  const nextUsers = users.map((user) => (user.id?.toString() === updatedUser.id?.toString() ? { ...user, ...updatedUser } : user))
+  localStorage.setItem('registeredUsers', JSON.stringify(nextUsers))
+}
 
 export function StudentProfile() {
   const { currentUser } = useAuth()
+  const [isEditing, setIsEditing] = useState(false)
+  const [fullName, setFullName] = useState(currentUser?.fullName || currentUser?.name || '')
+  const [programme, setProgramme] = useState(currentUser?.programme || PROGRAMMES[0])
+  const [year, setYear] = useState(currentUser?.studyYear || currentUser?.year || YEARS[0])
 
-  // Calculate student statistics
-  const uploadedMaterials = mockMaterials.filter(
-    (m) => m.uploadedBy.id === currentUser.id,
-  ).length
-  const enrolledClassrooms = mockClassrooms.filter((c) =>
-    c.members.some((m) => m.userId === currentUser.id),
-  ).length
-  const bookedSessions = mockSessions.filter((s) =>
-    s.attendees.some((a) => a.id === currentUser.id),
-  ).length
+  const uploadedCount = useMemo(() => {
+    const uploaded = readList('uploadedMaterials')
+    const me = (currentUser?.fullName || currentUser?.name || '').toLowerCase()
+    return uploaded.filter((material) => getUserDisplayName(material?.uploadedBy).toLowerCase() === me).length
+  }, [currentUser?.fullName, currentUser?.name])
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-      },
-    },
-  }
+  const createdClassroomsCount = useMemo(() => {
+    const classes = readList('createdClassrooms')
+    return classes.filter((c) => c.ownerId?.toString() === currentUser?.id?.toString()).length
+  }, [currentUser?.id])
 
-  const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.3 },
-    },
+  const sessionsBookedCount = useMemo(() => {
+    const sessions = readList('tutorSessions')
+    return sessions.filter((s) => Array.isArray(s.enrolledStudents) && s.enrolledStudents.some((id) => id?.toString() === currentUser?.id?.toString())).length
+  }, [currentUser?.id])
+
+  const saveProfile = () => {
+    const trimmed = fullName.trim()
+    if (trimmed.length < 3) {
+      showToast('Full name must be at least 3 characters.', 'error')
+      return
+    }
+    const updated = {
+      ...currentUser,
+      fullName: trimmed,
+      name: trimmed,
+      programme,
+      studyYear: year,
+      year,
+    }
+    updateUserInStorage(updated)
+    showToast('Profile updated successfully!', 'success')
+    setIsEditing(false)
+    window.location.reload()
   }
 
   return (
-    <motion.div
-      className="max-w-4xl mx-auto space-y-6"
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-    >
-      {/* Header Section */}
-      <motion.div
-        variants={itemVariants}
-        className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 md:p-8"
-      >
-        <div className="flex flex-col md:flex-row gap-6 items-start">
-          <Avatar
-            name={currentUser.fullName || currentUser.name || 'User'}
-            src={currentUser.avatar}
-            size="lg"
-            className="w-24 h-24 text-2xl"
-          />
-
-          <div className="flex-1">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-              <div>
-                <h1 className="text-3xl font-bold text-gray-900 dark:text-white font-display">
-                  {currentUser.fullName || currentUser.name || 'User'}
-                </h1>
-                <p className="text-gray-500 dark:text-gray-400 mt-1">
-                  Student Profile
-                </p>
-              </div>
-              <Button
-                variant="secondary"
-                leftIcon={<Settings className="h-4 w-4" />}
-              >
-                Edit Profile
-              </Button>
-            </div>
-
-            {/* Trust Score */}
-            <div className="bg-gradient-to-r from-primary-50 to-primary-100 dark:from-primary-900/20 dark:to-primary-800/20 rounded-lg p-4 mb-4">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-primary-600 dark:text-primary-400" />
-                  <span className="font-semibold text-gray-900 dark:text-white">
-                    Trust Score
-                  </span>
-                </div>
-                <span className="text-2xl font-bold text-primary-600 dark:text-primary-400">
-                  {currentUser.trustScore}/100
-                </span>
-              </div>
-              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                <div
-                  className="bg-gradient-to-r from-primary-500 to-primary-600 h-2 rounded-full transition-all duration-500"
-                  style={{
-                    width: `${currentUser.trustScore}%`,
-                  }}
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Avatar name={currentUser?.fullName || currentUser?.name || 'Student'} size="lg" />
+            <div>
+              {isEditing ? (
+                <input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm"
                 />
-              </div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mt-2">
-                {currentUser.isVerified && (
-                  <span className="flex items-center gap-1">
-                    <CheckCircle className="h-3 w-3 text-emerald-500" />
-                    Email verified • High trust score unlocks advanced features
-                  </span>
-                )}
-              </p>
+              ) : (
+                <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{currentUser?.fullName || currentUser?.name}</h1>
+              )}
+              <p className="text-sm text-gray-500 dark:text-gray-400">{currentUser?.email}</p>
+              <Badge variant="info" className="mt-2">Student</Badge>
             </div>
           </div>
+          {isEditing ? (
+            <div className="flex gap-2">
+              <Button variant="secondary" onClick={() => setIsEditing(false)}>Cancel</Button>
+              <Button onClick={saveProfile}>Save</Button>
+            </div>
+          ) : (
+            <Button onClick={() => setIsEditing(true)}>Edit Profile</Button>
+          )}
         </div>
-      </motion.div>
-
-      {/* Student Info Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Left Column - Personal Information */}
-        <motion.div
-          variants={itemVariants}
-          className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6"
-        >
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-            Personal Information
-          </h2>
-          <div className="space-y-4">
-            <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <Mail className="h-4 w-4" />
-                Email
-              </p>
-              <p className="font-medium text-gray-900 dark:text-white mt-1">
-                {currentUser.email}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <Hash className="h-4 w-4" />
-                Student ID
-              </p>
-              <p className="font-medium text-gray-900 dark:text-white mt-1">
-                STU{String(currentUser.id).toUpperCase().slice(1)}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <Award className="h-4 w-4" />
-                Programme
-              </p>
-              <p className="font-medium text-gray-900 dark:text-white mt-1">
-                {currentUser.faculty || 'Information Technology'}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <Calendar className="h-4 w-4" />
-                Year of Study
-              </p>
-              <p className="font-medium text-gray-900 dark:text-white mt-1">
-                Year {currentUser.year || 1}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                <MapPin className="h-4 w-4" />
-                University
-              </p>
-              <p className="font-medium text-gray-900 dark:text-white mt-1">
-                {currentUser.university || 'University of Colombo'}
-              </p>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Right Column - Statistics */}
-        <motion.div
-          variants={itemVariants}
-          className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6"
-        >
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-            Learning Statistics
-          </h2>
-          <div className="space-y-4">
-            {/* Materials Uploaded */}
-            <div className="flex items-center justify-between p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-              <div className="flex items-center gap-3">
-                <BookOpen className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Materials Uploaded
-                  </p>
-                  <p className="font-bold text-gray-900 dark:text-white">
-                    {uploadedMaterials}
-                  </p>
-                </div>
-              </div>
-              <span className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                {uploadedMaterials}
-              </span>
-            </div>
-
-            {/* Classrooms Enrolled */}
-            <div className="flex items-center justify-between p-3 bg-emerald-50 dark:bg-emerald-900/20 rounded-lg">
-              <div className="flex items-center gap-3">
-                <Users className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Classrooms Enrolled
-                  </p>
-                  <p className="font-bold text-gray-900 dark:text-white">
-                    {enrolledClassrooms}
-                  </p>
-                </div>
-              </div>
-              <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                {enrolledClassrooms}
-              </span>
-            </div>
-
-            {/* Sessions Booked */}
-            <div className="flex items-center justify-between p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg">
-              <div className="flex items-center gap-3">
-                <Clock className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Sessions Booked
-                  </p>
-                  <p className="font-bold text-gray-900 dark:text-white">
-                    {bookedSessions}
-                  </p>
-                </div>
-              </div>
-              <span className="text-2xl font-bold text-amber-600 dark:text-amber-400">
-                {bookedSessions}
-              </span>
-            </div>
-          </div>
-        </motion.div>
       </div>
 
-      {/* Bio Section */}
-      {currentUser.bio && (
-        <motion.div
-          variants={itemVariants}
-          className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6"
-        >
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-            About Me
-          </h2>
-          <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-            {currentUser.bio}
-          </p>
-        </motion.div>
-      )}
-    </motion.div>
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+        <ProfileRow label="University" value="University of Vocational Technology (UNIVOTEC)" />
+        <ProfileRow label="Faculty" value="Faculty of Information Technology" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Programme</p>
+            {isEditing ? (
+              <select
+                value={programme}
+                onChange={(e) => setProgramme(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm"
+              >
+                {PROGRAMMES.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
+              </select>
+            ) : (
+              <p className="font-medium text-gray-900 dark:text-white mt-1">{programme}</p>
+            )}
+          </div>
+          <div>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Year of Study</p>
+            {isEditing ? (
+              <select
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm"
+              >
+                {YEARS.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
+              </select>
+            ) : (
+              <p className="font-medium text-gray-900 dark:text-white mt-1">{year}</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <StatCard label="Materials Uploaded" value={uploadedCount} />
+        <StatCard label="Classrooms Created" value={createdClassroomsCount} />
+        <StatCard label="Sessions Booked" value={sessionsBookedCount} />
+      </div>
+
+      <NotificationSettings userId={currentUser?.id} />
+    </div>
   )
 }
 
-function CheckCircle(props) {
+function ProfileRow({ label, value }) {
   return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-      <polyline points="22 4 12 14.01 9 11.01" />
-    </svg>
+    <div>
+      <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="font-medium text-gray-900 dark:text-white mt-1">{value}</p>
+    </div>
+  )
+}
+
+function StatCard({ label, value }) {
+  return (
+    <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+      <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="text-xl font-bold text-gray-900 dark:text-white mt-2">{value}</p>
+    </div>
   )
 }

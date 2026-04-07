@@ -1,36 +1,33 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const ClassroomDiscussionSchema = new mongoose.Schema({
+const classroomDiscussionSchema = new mongoose.Schema({
   classroomId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Classroom',
-    required: true
+    required: [true, 'Classroom ID is required']
   },
   postedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'Poster is required']
   },
   content: {
     type: String,
-    required: [true, 'Please provide content'],
-    trim: true,
-    maxlength: [2000, 'Discussion content cannot exceed 2000 characters']
+    required: [true, 'Content is required'],
+    trim: true
   },
   parentId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'ClassroomDiscussion',
     default: null
   },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  }
-});
+  isDeleted: { type: Boolean, default: false }
+}, { timestamps: true })
 
-// Indexes
-ClassroomDiscussionSchema.index({ classroomId: 1, createdAt: -1 });
-ClassroomDiscussionSchema.index({ parentId: 1 });
-ClassroomDiscussionSchema.index({ postedBy: 1 });
+classroomDiscussionSchema.index({ classroomId: 1 })
+classroomDiscussionSchema.index({ parentId: 1 })
 
-module.exports = mongoose.model('ClassroomDiscussion', ClassroomDiscussionSchema);
+module.exports = mongoose.model(
+  'ClassroomDiscussion',
+  classroomDiscussionSchema
+)

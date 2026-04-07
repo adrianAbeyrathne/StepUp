@@ -5,13 +5,13 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { DashboardLayout } from './components/layout/DashboardLayout';
 import { Dashboard } from './pages/Dashboard';
+import { TutorDashboardPage } from './pages/TutorDashboardPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminAnalyticsPage } from './pages/AdminAnalyticsPage';
 import { MaterialsLibrary } from './pages/MaterialsLibrary';
 import { MaterialDetail } from './pages/MaterialDetail';
 import { AdminModeration } from './pages/AdminModeration';
-import { AdminPage } from './pages/AdminPage';
 import { UploadForm } from './components/materials/UploadForm';
-import { NotificationsPanel } from './components/notifications/NotificationsPanel';
-import { mockNotifications } from './data/mockData';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -20,6 +20,12 @@ import { ClassroomDetail } from './pages/ClassroomDetails';
 import { SessionsPage } from './pages/SessionsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ToastContainer } from './components/ui/Toast';
+
+function getDashboardPathByRole(role) {
+  if (role === 'tutor') return '/tutor-dashboard';
+  if (role === 'admin') return '/admin-dashboard';
+  return '/dashboard';
+}
 
 // Protected Route Component
 function ProtectedRoute({ children }) {
@@ -44,9 +50,19 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+function RoleRoute({ allowedRoles, children }) {
+  const { currentUser } = useAuth();
+  const role = currentUser?.role || 'student';
+  if (!allowedRoles.includes(role)) {
+    return <Navigate to={getDashboardPathByRole(role)} replace />;
+  }
+  return children;
+}
+
 function AppContent() {
   const location = useLocation();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, currentUser } = useAuth();
+  const roleDashboardPath = getDashboardPathByRole(currentUser?.role);
   const isPublicRoute = ['/', '/login', '/register'].includes(location.pathname);
 
   if (isLoading) {
@@ -64,8 +80,14 @@ function AppContent() {
     return (
       <Routes>
         <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
-        <Route path="/register" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <RegisterPage />} />
+        <Route
+          path="/login"
+          element={isAuthenticated ? <Navigate to={roleDashboardPath} replace /> : <LoginPage />}
+        />
+        <Route
+          path="/register"
+          element={isAuthenticated ? <Navigate to={roleDashboardPath} replace /> : <RegisterPage />}
+        />
       </Routes>
     );
   }
@@ -74,15 +96,42 @@ function AppContent() {
     <ProtectedRoute>
       <DashboardLayout>
         <Routes>
-          <Route path="/dashboard" element={<Dashboard />} />
+          <Route
+            path="/dashboard"
+            element={(
+              <RoleRoute allowedRoles={['student', 'representative']}>
+                <Dashboard />
+              </RoleRoute>
+            )}
+          />
+          <Route
+            path="/tutor-dashboard"
+            element={(
+              <RoleRoute allowedRoles={['tutor']}>
+                <TutorDashboardPage />
+              </RoleRoute>
+            )}
+          />
+          <Route
+            path="/admin-dashboard"
+            element={(
+              <RoleRoute allowedRoles={['admin']}>
+                <AdminDashboardPage />
+              </RoleRoute>
+            )}
+          />
           <Route path="/library" element={<MaterialsLibrary />} />
           <Route path="/library/:id" element={<MaterialDetail />} />
           <Route path="/classrooms" element={<ClassroomsPage />} />
           <Route path="/classrooms/:id" element={<ClassroomDetail />} />
           <Route path="/sessions" element={<SessionsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin" element={<Navigate to="/admin-dashboard" replace />} />
           <Route path="/admin/moderation" element={<AdminModeration />} />
+          <Route
+            path="/admin/analytics"
+            element={<AdminAnalyticsPage />}
+          />
           <Route
             path="/upload"
             element={
@@ -97,16 +146,10 @@ function AppContent() {
               </div>
             }
           />
-          <Route path="/notifications" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/notifications" element={<Navigate to={roleDashboardPath} replace />} />
+          <Route path="*" element={<Navigate to={roleDashboardPath} replace />} />
         </Routes>
 
-        {/* Global Notifications Panel */}
-        <NotificationsPanel
-          isOpen={location.pathname === '/notifications'}
-          onClose={() => window.history.back()}
-          notifications={mockNotifications}
-          onMarkRead={() => {}}
-        />
       </DashboardLayout>
     </ProtectedRoute>
   );
