@@ -1,9 +1,10 @@
-﻿import { useMemo, useState } from 'react'
+﻿import { useState } from 'react'
 import { Check, Lock, Unlock, X } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
+import { createInvitations } from '../../utils/classroomCollaboration'
 
 function appendNotifications(items) {
   if (!items.length) return
@@ -48,7 +49,7 @@ const initialValues = {
   name: '',
   description: '',
   module: '',
-  privacy: '',
+  privacy: 'shared',
   price: 0,
 }
 
@@ -83,19 +84,33 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
   const [errors, setErrors] = useState({})
   const [touched, setTouched] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [inviteSearch, setInviteSearch] = useState('')
+  const [selectedInvitees, setSelectedInvitees] = useState([])
+
+  const availableInvitees = (() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('registeredUsers') || '[]')
+      const users = Array.isArray(parsed) ? parsed : []
+      const currentId = currentUser?.id?.toString()
+      return users.filter((user) => {
+        const isSelf = currentId && user?.id?.toString() === currentId
+        return !isSelf && user?.id
+      })
+    } catch {
+      return []
+    }
+  })()
+
+  const inviteQuery = inviteSearch.trim().toLowerCase()
+  const shouldShowInviteResults = inviteQuery.length > 0
+
+  const filteredInvitees = availableInvitees.filter((user) => {
+    if (!shouldShowInviteResults) return false
+    const label = `${user?.fullName || user?.name || ''} ${user?.email || ''}`.toLowerCase()
+    return label.includes(inviteQuery)
+  })
 
   const nameValid = touched.name && !validateName(values.name)
-
-  const canSubmit = useMemo(() => {
-    return (
-      !validateName(values.name) &&
-      !validateDescription(values.description) &&
-      !validateModule(values.module) &&
-      !validatePrivacy(values.privacy) &&
-      tags.length >= 1 &&
-      !isSubmitting
-    )
-  }, [values, tags, isSubmitting])
 
   const setField = (field, value) => {
     setValues((prev) => ({ ...prev, [field]: value }))
@@ -169,6 +184,8 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
     setTagWarning('')
     setErrors({})
     setTouched({})
+    setInviteSearch('')
+    setSelectedInvitees([])
   }
 
   const handleSubmit = (event) => {
@@ -227,6 +244,13 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
 
       localStorage.setItem('createdClassrooms', JSON.stringify([newClassroom, ...existing]))
 
+      const inviteeUsers = availableInvitees.filter((user) => selectedInvitees.includes(user.id))
+      const createdInvites = createInvitations({
+        classroom: newClassroom,
+        ownerUser: user,
+        invitees: inviteeUsers,
+      })
+
       if ((user.role || '').toLowerCase() === 'tutor') {
         const users = (() => {
           try {
@@ -265,7 +289,11 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         appendCalendarEvents(calendarItems)
       }
 
-      showToast('Classroom created successfully!', 'success')
+      if (createdInvites.length > 0) {
+        showToast(`Classroom created and ${createdInvites.length} invitation(s) sent.`, 'success')
+      } else {
+        showToast('Classroom created successfully!', 'success')
+      }
       reset()
       if (typeof onSuccess === 'function') onSuccess(newClassroom)
       if (typeof onClose === 'function') onClose()
@@ -380,6 +408,45 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         </div>
 
         <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Invite People</label>
+          <input
+            type="text"
+            placeholder="Search people by name or email"
+            value={inviteSearch}
+            onChange={(e) => setInviteSearch(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+          />
+          {shouldShowInviteResults && (
+            <div className="mt-2 max-h-36 overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-lg">
+              {filteredInvitees.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">No people found.</p>
+              ) : (
+                filteredInvitees.map((person) => {
+                  const checked = selectedInvitees.includes(person.id)
+                  return (
+                    <label key={person.id} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setSelectedInvitees((prev) => {
+                            if (e.target.checked) return [...new Set([...prev, person.id])]
+                            return prev.filter((id) => id !== person.id)
+                          })
+                        }}
+                      />
+                      <span className="text-gray-900 dark:text-white">{person.fullName || person.name}</span>
+                      <span className="text-xs text-gray-500">{person.email}</span>
+                    </label>
+                  )
+                })
+              )}
+            </div>
+          )}
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Selected: {selectedInvitees.length}</p>
+        </div>
+
+        <div>
           <div className="flex items-center justify-between mb-1">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Price</label>
             <span className="text-sm font-semibold text-primary-600 dark:text-primary-300">{values.price === 0 ? 'Free' : `Rs. ${values.price}`}</span>
@@ -402,7 +469,7 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" isLoading={isSubmitting} disabled={!canSubmit}>Create Classroom</Button>
+          <Button type="submit" isLoading={isSubmitting} disabled={isSubmitting}>Create Classroom</Button>
         </div>
       </form>
     </Modal>

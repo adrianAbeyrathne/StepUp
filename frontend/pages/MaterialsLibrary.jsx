@@ -4,7 +4,7 @@ import { BookOpen, LayoutGrid, List, Search, SearchX, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { MaterialCard } from '../components/materials/MaterialCard'
-import { getCombinedMaterials } from '../utils/contentWorkflow'
+import { mockMaterials } from '../data/mockData'
 
 const TYPE_FILTERS = ['All', 'Notes', 'Past Papers', 'Recordings', 'Summaries']
 const YEAR_FILTERS = ['All', 'Year 1', 'Year 2', 'Year 3']
@@ -97,6 +97,7 @@ export function MaterialsLibrary() {
   const [yearFilter, setYearFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
   const [sortBy, setSortBy] = useState('newest')
+  const [materials, setMaterials] = useState([])
   const [viewMode, setViewMode] = useState(() => {
     try {
       return localStorage.getItem('materialViewMode') || 'grid'
@@ -109,10 +110,47 @@ export function MaterialsLibrary() {
     localStorage.setItem('materialViewMode', viewMode)
   }, [viewMode])
 
-  const allMaterials = useMemo(
-    () => getCombinedMaterials().filter(isValidMaterial).map(normalizeMaterial),
-    [],
-  )
+  const loadMaterials = () => {
+    try {
+      let saved = []
+      try {
+        const raw = localStorage.getItem('uploadedMaterials')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          saved = Array.isArray(parsed) ? parsed : []
+        }
+      } catch {
+        saved = []
+      }
+
+      const mock = Array.isArray(mockMaterials) ? mockMaterials : []
+
+      const all = [...saved, ...mock].filter((m) => m && typeof m === 'object' && m.title)
+      return all
+    } catch {
+      return Array.isArray(mockMaterials) ? mockMaterials : []
+    }
+  }
+
+  useEffect(() => {
+    setMaterials(loadMaterials())
+
+    const reload = () => setMaterials(loadMaterials())
+    window.addEventListener('focus', reload)
+    window.addEventListener('storage', reload)
+    window.addEventListener('stepup-materials-updated', reload)
+    return () => {
+      window.removeEventListener('focus', reload)
+      window.removeEventListener('storage', reload)
+      window.removeEventListener('stepup-materials-updated', reload)
+    }
+  }, [])
+
+  const handleUploadSuccess = () => {
+    setMaterials(loadMaterials())
+  }
+
+  const allMaterials = useMemo(() => materials.filter(isValidMaterial).map(normalizeMaterial), [materials])
 
   const filteredMaterials = useMemo(() => {
     const searchValue = search.trim().toLowerCase()
@@ -286,6 +324,7 @@ export function MaterialsLibrary() {
             variant="secondary"
             onClick={() => {
               setSearch('')
+              handleUploadSuccess()
               setTypeFilter('All')
               setYearFilter('All')
               setStatusFilter('All')

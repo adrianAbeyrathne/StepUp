@@ -5,15 +5,7 @@ import { Button } from '../components/ui/Button'
 import { ClassroomCard } from '../components/classrooms/ClassroomCard'
 import { CreateClassroomModal } from '../components/classrooms/CreateClassroomModal'
 import { mockClassrooms } from '../data/mockData'
-
-function safeArrayParse(key) {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
+import { getClassroomUpdateEventName } from '../utils/classroomCollaboration'
 
 function normalizeClassroom(item) {
   if (!item || typeof item !== 'object' || !item.id) return null
@@ -46,15 +38,45 @@ export function ClassroomsPage() {
   const [privacyFilter, setPrivacyFilter] = useState('all')
 
   const loadClassrooms = () => {
-    const created = safeArrayParse('createdClassrooms')
-    const merged = [...created, ...(Array.isArray(mockClassrooms) ? mockClassrooms : [])]
-    const normalized = merged.map(normalizeClassroom).filter(Boolean)
-    setAllClassrooms(normalized)
+    try {
+      let created = []
+      try {
+        const raw = localStorage.getItem('createdClassrooms')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          created = Array.isArray(parsed) ? parsed : []
+        }
+      } catch {
+        created = []
+      }
+
+      const mock = Array.isArray(mockClassrooms) ? mockClassrooms : []
+
+      return [...created, ...mock].filter((c) => c && typeof c === 'object' && c.name)
+    } catch {
+      return Array.isArray(mockClassrooms) ? mockClassrooms : []
+    }
   }
 
   useEffect(() => {
-    loadClassrooms()
+    const refresh = () => {
+      setAllClassrooms(loadClassrooms().map(normalizeClassroom).filter(Boolean))
+    }
+
+    refresh()
+    const eventName = getClassroomUpdateEventName()
+    window.addEventListener(eventName, refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener(eventName, refresh)
+      window.removeEventListener('storage', refresh)
+    }
   }, [])
+
+  const handleCreateSuccess = () => {
+    setAllClassrooms(loadClassrooms().map(normalizeClassroom).filter(Boolean))
+    setIsCreateModalOpen(false)
+  }
 
   const stats = useMemo(() => {
     const total = allClassrooms.length
@@ -185,7 +207,10 @@ export function ClassroomsPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.04 }}
               >
-                <ClassroomCard classroom={classroom} onActionComplete={loadClassrooms} />
+                <ClassroomCard
+                  classroom={classroom}
+                  onActionComplete={() => setAllClassrooms(loadClassrooms().map(normalizeClassroom).filter(Boolean))}
+                />
               </motion.div>
             ))}
           </motion.div>
@@ -195,10 +220,7 @@ export function ClassroomsPage() {
       <CreateClassroomModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
-        onSuccess={() => {
-          loadClassrooms()
-          setIsCreateModalOpen(false)
-        }}
+        onSuccess={handleCreateSuccess}
       />
     </div>
   )

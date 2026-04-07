@@ -24,6 +24,23 @@ const ClassroomMemberSchema = new mongoose.Schema({
     type: String,
     enum: ['Active', 'Pending', 'Removed'],
     default: 'Active'
+  },
+  flowType: {
+    type: String,
+    enum: ['direct', 'invitation', 'join_request'],
+    default: 'direct'
+  },
+  invitedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  respondedAt: {
+    type: Date
+  },
+  responseStatus: {
+    type: String,
+    enum: ['Pending', 'Accepted', 'Rejected', 'Approved', 'Denied'],
+    default: 'Pending'
   }
 });
 

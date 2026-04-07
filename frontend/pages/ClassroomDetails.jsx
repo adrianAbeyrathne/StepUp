@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Activity, ArrowLeft, BookOpen, Calendar, Check, Clock, Copy, Crown, Download, Edit2, ExternalLink, FileText, Link as LinkIcon, Lock, MessageSquare, Plus, Tag, Unlock, Upload, User, Users, Video } from 'lucide-react'
+import { Activity, ArrowLeft, BookOpen, Calendar, Check, Clock, Copy, Crown, Download, Edit2, ExternalLink, FileText, Link as LinkIcon, Lock, MessageSquare, Plus, Tag, Trash2, Unlock, Upload, User, Users, Video } from 'lucide-react'
 import { Button } from '../components/ui/Button'
 import { Badge } from '../components/ui/Badge'
 import { Avatar } from '../components/ui/Avatar'
@@ -14,6 +14,11 @@ import {
   getRegisteredUsers,
 } from '../utils/contentWorkflow'
 import { addNotification, addNotificationToUsers } from '../utils/notificationHelper'
+import {
+  getClassroomUpdateEventName,
+  getPendingMembershipEntries,
+  resolveJoinRequest,
+} from '../utils/classroomCollaboration'
 
 const KEYS = {
   members: 'classroomMembersByClassroom',
@@ -114,7 +119,6 @@ export function ClassroomDetail() {
   const [rejectReasonByMaterialId, setRejectReasonByMaterialId] = useState({})
   const [activeVideoSession, setActiveVideoSession] = useState(null)
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false)
-  const [editingSession, setEditingSession] = useState(null)
   const [copiedSessionId, setCopiedSessionId] = useState(null)
 
   useEffect(() => {
@@ -129,8 +133,7 @@ export function ClassroomDetail() {
     writeMap(KEYS.members, membersMap)
     setMembers(nextMembers)
 
-    const requestsMap = readMap(KEYS.requests)
-    setJoinRequests(Array.isArray(requestsMap[id]) ? requestsMap[id] : [])
+    setJoinRequests(getPendingMembershipEntries(id))
     const materialsMap = readMap(KEYS.materials)
     setMaterials(Array.isArray(materialsMap[id]) ? materialsMap[id] : [])
     const discussionsMap = readMap(KEYS.discussions)
@@ -139,6 +142,24 @@ export function ClassroomDetail() {
     const activityMap = readMap(KEYS.activity)
     setActivity(Array.isArray(activityMap[id]) ? activityMap[id] : [])
   }, [id])
+
+  useEffect(() => {
+    const refresh = () => {
+      setJoinRequests(getPendingMembershipEntries(id))
+      const membersMap = readMap(KEYS.members)
+      const nextMembers = Array.isArray(membersMap[id]) ? membersMap[id] : members
+      setMembers(Array.isArray(nextMembers) ? nextMembers : [])
+      loadSessions(id)
+    }
+
+    const eventName = getClassroomUpdateEventName()
+    window.addEventListener(eventName, refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener(eventName, refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [id, members])
 
   const isOwner = useMemo(() => {
     if (!classroom) return false
@@ -170,44 +191,31 @@ export function ClassroomDetail() {
     setActivity(next)
   }
   const approveRequest = (requestId) => {
-    const request = joinRequests.find((r) => r.id === requestId)
-    if (!request) return
-
-    const exists = members.some((m) => m.userId === request.userId)
-    const nextMembers = exists
-      ? members
-      : [...members, { userId: request.userId, userName: request.userName, role: 'member', avatar: request.userAvatar, joinedAt: new Date().toISOString() }]
-    const nextRequests = joinRequests.filter((r) => r.id !== requestId)
-
-    saveMembers(nextMembers)
-    saveJoinRequests(nextRequests)
-    addActivity(request.userName, 'joined the classroom', request.userAvatar)
-    if (request.userId) {
-      addNotification(
-        request.userId,
-        'Join Request Approved',
-        `Your request to join '${classroom?.name || 'this classroom'}' has been approved!`,
-        'join_approved',
-        `/classrooms/${id}`,
-      )
+    const result = resolveJoinRequest({ classroom, requestId, decision: 'approve' })
+    if (!result.ok) {
+      showToast('Unable to approve this request.', 'error')
+      return
     }
+    const request = result.request
+    const nextMembers = readMap(KEYS.members)[id] || members
+    saveMembers(nextMembers)
+    setJoinRequests(getPendingMembershipEntries(id))
+    addActivity(request?.userName, 'joined the classroom', request?.userAvatar)
     showToast('Member approved!', 'success')
   }
 
   const rejectRequest = (requestId) => {
-    const request = joinRequests.find((r) => r.id === requestId)
-    saveJoinRequests(joinRequests.filter((r) => r.id !== requestId))
-    if (request?.userId) {
-      addNotification(
-        request.userId,
-        'Join Request Rejected',
-        `Your request to join '${classroom?.name || 'this classroom'}' was rejected.`,
-        'join_request',
-        `/classrooms/${id}`,
-      )
+    const result = resolveJoinRequest({ classroom, requestId, decision: 'deny' })
+    if (!result.ok) {
+      showToast('Unable to reject this request.', 'error')
+      return
     }
+    setJoinRequests(getPendingMembershipEntries(id))
     showToast('Request rejected', 'info')
   }
+
+  const pendingJoinRequests = joinRequests.filter((entry) => entry?.flowType === 'join_request' && entry?.status === 'pending')
+  const pendingInvitations = joinRequests.filter((entry) => entry?.flowType === 'invitation' && entry?.status === 'pending')
 
   const canEditSession = (session) => {
     const currentUserId = currentUser?.id?.toString()
@@ -518,13 +526,14 @@ export function ClassroomDetail() {
       }
 
       const allSessions = JSON.parse(raw)
-      const classroomSessions = (Array.isArray(allSessions) ? allSessions : []).filter(
-        (session) => session.classroomId?.toString() === targetClassroomId?.toString(),
-      )
+      const classroomSessions = (Array.isArray(allSessions) ? allSessions : []).filter((session) => {
+        const sessionClassroomId = session.classroomId?.toString()
+        return sessionClassroomId === targetClassroomId?.toString()
+      })
 
       classroomSessions.sort((a, b) => {
-        const dateA = new Date(`${a.date} ${a.time}`)
-        const dateB = new Date(`${b.date} ${b.time}`)
+        const dateA = new Date(`${a.date} ${a.startTime || a.time || ''}`)
+        const dateB = new Date(`${b.date} ${b.startTime || b.time || ''}`)
         return dateA - dateB
       })
 
@@ -532,6 +541,38 @@ export function ClassroomDetail() {
     } catch (err) {
       console.error('Error loading sessions:', err)
       setSessions([])
+    }
+  }
+
+  const handleSessionCreated = () => {
+    try {
+      const raw = localStorage.getItem('classroomSessions')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        const all = Array.isArray(parsed) ? parsed : []
+        const roomId = classroom?.id || classroom?._id
+        const roomSessions = all.filter((s) => s.classroomId?.toString() === roomId?.toString())
+        setSessions(roomSessions)
+      }
+    } catch {
+      setSessions([])
+    }
+  }
+
+  const handleDeleteSession = (sessionId) => {
+    if (!isOwner) return
+    if (!window.confirm('Are you sure you want to delete this session?')) return
+    try {
+      const raw = localStorage.getItem('classroomSessions')
+      const parsed = raw ? JSON.parse(raw) : []
+      const list = Array.isArray(parsed) ? parsed : []
+      const next = list.filter((session) => session.id?.toString() !== sessionId?.toString())
+      localStorage.setItem('classroomSessions', JSON.stringify(next))
+      const roomId = classroom?.id || classroom?._id
+      setSessions(next.filter((s) => s.classroomId?.toString() === roomId?.toString()))
+      showToast('Session deleted successfully', 'success')
+    } catch {
+      showToast('Failed to delete session', 'error')
     }
   }
 
@@ -633,11 +674,11 @@ export function ClassroomDetail() {
               {isOwner && (
                 <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
                   <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">Pending Join Requests</h3>
-                  {joinRequests.length === 0 ? (
+                  {pendingJoinRequests.length === 0 ? (
                     <p className="text-sm text-gray-500 dark:text-gray-400">No pending join requests</p>
                   ) : (
                     <div className="space-y-3">
-                      {joinRequests.map((request) => (
+                      {pendingJoinRequests.map((request) => (
                         <div key={request.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex items-center justify-between gap-3">
                           <div>
                             <p className="font-medium text-gray-900 dark:text-white">{request.userName}</p>
@@ -651,6 +692,21 @@ export function ClassroomDetail() {
                       ))}
                     </div>
                   )}
+
+                  <div className="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700">
+                    <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Outstanding Invitations</h4>
+                    {pendingInvitations.length === 0 ? (
+                      <p className="text-sm text-gray-500 dark:text-gray-400">No pending invitations</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {pendingInvitations.map((entry) => (
+                          <div key={entry.id} className="text-sm text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2">
+                            {entry.userName} (invited, waiting response)
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -827,7 +883,6 @@ export function ClassroomDetail() {
                 {isMember && (
                   <button
                     onClick={() => {
-                      setEditingSession(null)
                       setIsScheduleModalOpen(true)
                     }}
                     className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
@@ -862,7 +917,7 @@ export function ClassroomDetail() {
                         </span>
                         <span className="flex items-center gap-2">
                           <Clock className="h-4 w-4 text-blue-500" />
-                          {session.time} ({session.duration} mins)
+                          {session.startTime || session.time || '-'} to {session.endTime || '-'}
                         </span>
                         <span className="flex items-center gap-2">
                           <User className="h-4 w-4 text-blue-500" />
@@ -871,37 +926,25 @@ export function ClassroomDetail() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3">
-                        {canEditSession(session) && (
-                          <button
-                            onClick={() => {
-                              setEditingSession(session)
-                              setIsScheduleModalOpen(true)
-                            }}
-                            className="flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-sm font-medium transition-colors"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                            Edit Session
-                          </button>
-                        )}
-
                         <button
-                          onClick={() => setActiveVideoSession(session)}
+                          onClick={() => window.open(session.meetingLink, '_blank', 'noopener,noreferrer')}
                           className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
                         >
                           <Video className="h-4 w-4" />
-                          Join Video Call
+                          Join Session
                         </button>
 
-                        {session.meetingLink && (
+                        {isOwner && (
                           <>
                             <button
-                              onClick={() => window.open(session.meetingLink, '_blank')}
-                              className="flex items-center gap-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg text-sm font-medium transition-colors"
+                              onClick={() => handleDeleteSession(session.id)}
+                              className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-colors"
                             >
-                              <ExternalLink className="h-4 w-4" />
-                              Open External Link
+                              <Trash2 className="h-4 w-4" />
+                              Delete Session
                             </button>
 
+                            {session.meetingLink && (
                             <button
                               onClick={() => copyMeetingLink(session.id, session.meetingLink)}
                               className="flex items-center gap-2 px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg text-sm transition-colors"
@@ -918,6 +961,7 @@ export function ClassroomDetail() {
                                 </>
                               )}
                             </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -946,7 +990,6 @@ export function ClassroomDetail() {
                   {isMember && (
                     <button
                       onClick={() => {
-                        setEditingSession(null)
                         setIsScheduleModalOpen(true)
                       }}
                       className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
@@ -989,18 +1032,11 @@ export function ClassroomDetail() {
 
       <ScheduleSessionModal
         isOpen={isScheduleModalOpen}
-        onClose={() => {
-          setIsScheduleModalOpen(false)
-          setEditingSession(null)
-        }}
-        classroomId={id}
+        onClose={() => setIsScheduleModalOpen(false)}
+        onSuccess={handleSessionCreated}
+        classroomId={classroom?.id || classroom?._id}
         currentUser={currentUser}
-        initialSession={editingSession}
-        mode={editingSession ? 'edit' : 'create'}
-        onSuccess={() => {
-          loadSessions(id)
-          setEditingSession(null)
-        }}
+        initialSession={null}
       />
     </div>
   )
