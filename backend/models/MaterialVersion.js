@@ -1,6 +1,6 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const MaterialVersionSchema = new mongoose.Schema({
+const materialVersionSchema = new mongoose.Schema({
   materialId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Material',
@@ -8,8 +8,7 @@ const MaterialVersionSchema = new mongoose.Schema({
   },
   versionNumber: {
     type: Number,
-    required: [true, 'Version number is required'],
-    min: 1
+    required: [true, 'Version number is required']
   },
   fileUrl: {
     type: String,
@@ -17,32 +16,24 @@ const MaterialVersionSchema = new mongoose.Schema({
   },
   fileName: {
     type: String,
-    required: true
+    required: [true, 'File name is required']
   },
-  fileSize: {
-    type: String
-  },
+  fileSize: { type: String },
   changelog: {
     type: String,
     required: [true, 'Changelog is required'],
     trim: true,
+    minlength: [10, 'Changelog must be at least 10 characters'],
     maxlength: [500, 'Changelog cannot exceed 500 characters']
   },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
+    required: [true, 'Uploader is required']
   }
-});
+}, { timestamps: true })
 
-// Compound index for faster queries
-MaterialVersionSchema.index({ materialId: 1, versionNumber: -1 });
+// Index for faster queries
+materialVersionSchema.index({ materialId: 1 })
 
-// Ensure unique version numbers per material
-MaterialVersionSchema.index({ materialId: 1, versionNumber: 1 }, { unique: true });
-
-module.exports = mongoose.model('MaterialVersion', MaterialVersionSchema);
+module.exports = mongoose.model('MaterialVersion', materialVersionSchema)

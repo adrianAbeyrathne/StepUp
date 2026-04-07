@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, BarChart3, Shield, FileCheck, Users, TrendingUp } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { AdminDashboard } from '../components/dashboards/AdminDashboard'
 import { ContentVerificationPanel } from '../components/dashboards/ContentVerificationPanel'
 import { ModerationPanel } from '../components/dashboards/ModerationPanel'
@@ -9,8 +10,37 @@ import { AnalyticsPanel } from '../components/dashboards/AnalyticsPanel'
 
 export function AdminPage() {
   const navigate = useNavigate()
+  const { isAdmin } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') || 'overview'
+
+  // Check authorization
+  const isAuthorized = isAdmin
+
+  // If not authorized, show access denied
+  if (!isAuthorized) {
+    return (
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+        <div className="max-w-md w-full mx-auto px-4 py-8">
+          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-6">
+            <div className="flex items-center gap-3 mb-3">
+              <AlertCircle className="h-6 w-6 text-red-600" />
+              <h2 className="text-lg font-semibold text-red-600">Access Denied</h2>
+            </div>
+            <p className="text-red-700 dark:text-red-200 mb-6">
+              Access denied. Admins only.
+            </p>
+            <button
+              onClick={() => navigate('/dashboard')}
+              className="w-full px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition"
+            >
+              Back to Dashboard
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   const tabs = [
     {

@@ -1,16 +1,18 @@
-require('dotenv').config();
-const express = require('express');
-const cors = require('cors');
-const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
-const path = require('path');
-const connectDB = require('./config/db');
+const express = require('express')
+const dotenv = require('dotenv')
+const cors = require('cors')
+const helmet = require('helmet')
+const rateLimit = require('express-rate-limit')
+const path = require('path')
+const connectDB = require('./config/db')
+
+dotenv.config()
 
 // Initialize Express app
-const app = express();
+const app = express()
 
 // Connect to MongoDB
-connectDB();
+connectDB()
 
 // Security middleware
 app.use(helmet());
@@ -19,7 +21,7 @@ app.use(helmet());
 app.use(cors({
   origin: process.env.NODE_ENV === 'production'
     ? process.env.FRONTEND_URL
-    : 'http://localhost:3000',
+    : ['http://localhost:3000', 'http://localhost:3001'],
   credentials: true
 }));
 
@@ -55,6 +57,14 @@ app.get('/health', (req, res) => {
     timestamp: new Date().toISOString()
   });
 });
+
+// Test route
+app.get('/api/test', (req, res) => {
+  res.json({
+    success: true,
+    message: 'StepUp backend is running and connected'
+  })
+})
 
 // API Routes
 app.use('/api/auth', require('./routes/authRoutes'));
@@ -147,7 +157,7 @@ app.use((err, req, res, next) => {
 // Start server
 const PORT = process.env.PORT || 5000;
 const server = app.listen(PORT, () => {
-  console.log(`StepUp Backend running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+  console.log(`Server running on port ${PORT}`)
 });
 
 // Handle unhandled promise rejections

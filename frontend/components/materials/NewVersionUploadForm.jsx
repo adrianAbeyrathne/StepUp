@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { ProgressBar } from '../ui/ProgressBar'
 import { useFormValidation, FieldError, CharacterCounter } from '../../hooks/useFormValidation.jsx'
 import { showToast } from '../ui/Toast'
+import { addNotificationToUsers } from '../../utils/notificationHelper'
 
 export function NewVersionUploadForm({ materialId, materialTitle, onSuccess, onCancel }) {
   const [isUploading, setIsUploading] = useState(false)
@@ -125,6 +126,23 @@ export function NewVersionUploadForm({ materialId, materialTitle, onSuccess, onC
 
           versions.push(newVersion)
           localStorage.setItem('materialVersions', JSON.stringify(versions))
+
+          const subscriberIds = (() => {
+            try {
+              const parsed = JSON.parse(localStorage.getItem('materialDownloadUsers') || '{}')
+              const map = parsed && typeof parsed === 'object' ? parsed : {}
+              return Array.isArray(map[materialId]) ? map[materialId] : []
+            } catch {
+              return []
+            }
+          })()
+          addNotificationToUsers(
+            subscriberIds,
+            'Material Updated',
+            `'${materialTitle}' has been updated to Version ${newVersion.version}. Check out what's new.`,
+            'new_version',
+            `/library/${materialId}`,
+          )
         } catch (storageError) {
           console.error('Storage error:', storageError)
         }

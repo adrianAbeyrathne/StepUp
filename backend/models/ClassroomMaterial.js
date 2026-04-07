@@ -1,54 +1,34 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const ClassroomMaterialSchema = new mongoose.Schema({
+const classroomMaterialSchema = new mongoose.Schema({
   classroomId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Classroom',
-    required: true
+    required: [true, 'Classroom ID is required']
   },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'Uploader is required']
   },
   title: {
     type: String,
-    required: [true, 'Please provide a title'],
+    required: [true, 'Please provide a title'], // keep feature branch message
     trim: true,
-    maxlength: [200, 'Title cannot exceed 200 characters']
-  },
-  fileUrl: {
-    type: String
-  },
-  fileName: {
-    type: String
-  },
-  fileSize: {
-    type: String
-  },
-  link: {
-    type: String
-  },
-  downloadCount: {
-    type: Number,
-    default: 0
+    maxlength: [200, 'Title cannot exceed 200 characters'] // keep feature branch limit
   },
   type: {
     type: String,
-    required: [true, 'Please provide a type'],
-    enum: {
-      values: ['File', 'Note', 'Link'],
-      message: '{VALUE} is not a valid type'
-    }
+    required: [true, 'Type is required'],
+    enum: ['File', 'Note', 'Link']
   },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  }
-});
+  fileUrl: { type: String },
+  fileName: { type: String },
+  fileSize: { type: String },
+  link: { type: String },
+  downloadCount: { type: Number, default: 0 }
+}, { timestamps: true })
 
-// Indexes
-ClassroomMaterialSchema.index({ classroomId: 1, createdAt: -1 });
-ClassroomMaterialSchema.index({ uploadedBy: 1 });
+classroomMaterialSchema.index({ classroomId: 1 })
 
-module.exports = mongoose.model('ClassroomMaterial', ClassroomMaterialSchema);
+module.exports = mongoose.model('ClassroomMaterial', classroomMaterialSchema)

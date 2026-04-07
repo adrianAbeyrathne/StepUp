@@ -15,6 +15,12 @@ import { Button } from '../ui/Button'
 import { useNavigate } from 'react-router-dom'
 import { mockMaterials } from '../../data/mockData'
 
+function getUploaderName(uploadedBy) {
+  if (!uploadedBy) return 'Unknown User'
+  if (typeof uploadedBy === 'string') return uploadedBy
+  return uploadedBy.fullName || uploadedBy.name || uploadedBy.email || 'Unknown User'
+}
+
 export function ContentVerificationPanel() {
   const navigate = useNavigate()
   const [selectedMaterial, setSelectedMaterial] = useState(null)
@@ -38,7 +44,7 @@ export function ContentVerificationPanel() {
     const searchMatch =
       searchTerm === '' ||
       material.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      material.uploadedBy.name.toLowerCase().includes(searchTerm.toLowerCase())
+      getUploaderName(material.uploadedBy).toLowerCase().includes(searchTerm.toLowerCase())
 
     return statusMatch && typeMatch && searchMatch
   })
@@ -226,7 +232,7 @@ export function ContentVerificationPanel() {
                         </div>
                         <div className="space-y-1">
                           <p className="text-sm text-gray-600 dark:text-gray-400">
-                            By <span className="font-medium">{material.uploadedBy.name}</span>
+                            By <span className="font-medium">{getUploaderName(material.uploadedBy)}</span>
                           </p>
                           <p className="text-xs text-gray-500 dark:text-gray-500">
                             {material.module} • {material.contentType} • Uploaded{' '}
@@ -283,7 +289,7 @@ export function ContentVerificationPanel() {
                   <div>
                     <span className="text-gray-600 dark:text-gray-400">Uploaded by:</span>
                     <p className="font-semibold text-gray-900 dark:text-white">
-                      {selectedMaterial.uploadedBy.name}
+                      {getUploaderName(selectedMaterial.uploadedBy)}
                     </p>
                   </div>
                   <div>

@@ -1,360 +1,412 @@
-import React, { useState } from 'react'
+﻿import { useMemo, useState } from 'react'
+import { Check, Lock, Unlock, X } from 'lucide-react'
 import { Modal } from '../ui/Modal'
-import { Input } from '../ui/Input'
 import { Button } from '../ui/Button'
-import { Lock, Unlock, X, AlertCircle, Check } from 'lucide-react'
-import { useFormValidation, FieldError, CharacterCounter } from '../../hooks/useFormValidation.jsx'
-import { useAuth } from '../../context/AuthContext'
 import { showToast } from '../ui/Toast'
+import { useAuth } from '../../context/AuthContext'
+
+function appendNotifications(items) {
+  if (!items.length) return
+  try {
+    const parsed = JSON.parse(localStorage.getItem('notifications') || '[]')
+    const existing = Array.isArray(parsed) ? parsed : []
+    localStorage.setItem('notifications', JSON.stringify([...items, ...existing]))
+  } catch {
+    localStorage.setItem('notifications', JSON.stringify(items))
+  }
+}
+
+function appendCalendarEvents(items) {
+  if (!items.length) return
+  try {
+    const parsed = JSON.parse(localStorage.getItem('calendarEvents') || '[]')
+    const existing = Array.isArray(parsed) ? parsed : []
+    localStorage.setItem('calendarEvents', JSON.stringify([...items, ...existing]))
+  } catch {
+    localStorage.setItem('calendarEvents', JSON.stringify(items))
+  }
+}
+
+const MODULE_OPTIONS = [
+  'Programming Fundamentals (IT1001)',
+  'Data Structures & Algorithms (IT1002)',
+  'Database Management Systems (IT1003)',
+  'Web Technologies (IT1004)',
+  'Object Oriented Programming (IT2001)',
+  'Computer Networks (IT2002)',
+  'Software Engineering (IT2003)',
+  'Operating Systems (IT2004)',
+  'Cybersecurity Fundamentals (IT3001)',
+  'Mobile Application Development (IT3002)',
+  'Cloud Computing (IT3003)',
+  'Artificial Intelligence (IT3004)',
+  'Human Computer Interaction (IT3005)',
+  'IT Project Management (IT3006)',
+]
+
+const initialValues = {
+  name: '',
+  description: '',
+  module: '',
+  privacy: '',
+  price: 0,
+}
+
+function validateName(value) {
+  const text = (value || '').trim()
+  if (text.length < 3 || text.length > 60) return 'Classroom name must be between 3 and 60 characters'
+  if (!/^[A-Za-z0-9\-\s]+$/.test(text)) return 'Classroom name must be between 3 and 60 characters'
+  return ''
+}
+
+function validateDescription(value) {
+  if (!(value || '').trim()) return 'Please enter a description'
+  return ''
+}
+
+function validateModule(value) {
+  if (!(value || '').trim()) return 'Please select a module'
+  return ''
+}
+
+function validatePrivacy(value) {
+  if (!(value || '').trim()) return 'Please select a privacy setting'
+  return ''
+}
 
 export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
-  const { user } = useAuth()
+  const { currentUser } = useAuth()
+  const [values, setValues] = useState(initialValues)
+  const [tags, setTags] = useState([])
   const [tagInput, setTagInput] = useState('')
-  const [tagError, setTagError] = useState('')
+  const [tagWarning, setTagWarning] = useState('')
+  const [errors, setErrors] = useState({})
+  const [touched, setTouched] = useState({})
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const {
-    values,
-    errors,
-    touched,
-    charCounts,
-    handleChange,
-    handleBlur,
-    validateAllFields,
-    resetForm,
-  } = useFormValidation(
-    {
-      name: '',
-      classroomDescription: '',
-      classroomModule: '',
-      privacy: 'shared',
-      tags: [],
-      price: 500,
-    },
-    async (formData) => {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-      showToast('Classroom created successfully!', 'success')
-      resetForm()
-      setTagInput('')
-      setTagError('')
-      onSuccess()
-      onClose()
-    }
-  )
+  const nameValid = touched.name && !validateName(values.name)
 
-  // Check if form is valid and can be submitted
-  const canSubmit =
-    values.name.trim() !== '' &&
-    values.classroomDescription.trim() !== '' &&
-    values.classroomModule.trim() !== '' &&
-    values.privacy &&
-    Object.values(errors).every(e => e === '' || e === null || e === undefined)
+  const canSubmit = useMemo(() => {
+    return (
+      !validateName(values.name) &&
+      !validateDescription(values.description) &&
+      !validateModule(values.module) &&
+      !validatePrivacy(values.privacy) &&
+      tags.length >= 1 &&
+      !isSubmitting
+    )
+  }, [values, tags, isSubmitting])
 
-  const handleTagInput = (e) => {
-    const input = e.currentTarget.value
-    setTagInput(input)
-    setTagError('')
+  const setField = (field, value) => {
+    setValues((prev) => ({ ...prev, [field]: value }))
+    setTouched((prev) => ({ ...prev, [field]: true }))
+
+    if (field === 'name') setErrors((prev) => ({ ...prev, name: validateName(value) }))
+    if (field === 'description') setErrors((prev) => ({ ...prev, description: validateDescription(value) }))
+    if (field === 'module') setErrors((prev) => ({ ...prev, module: validateModule(value) }))
+    if (field === 'privacy') setErrors((prev) => ({ ...prev, privacy: validatePrivacy(value) }))
   }
 
-  const handleTagKeyDown = (e) => {
-    if ((e.key === 'Enter' || e.key === ' ') && tagInput.trim()) {
-      e.preventDefault()
-      const trimmedInput = tagInput.trim()
-      
-      // Check if tag starts with #
-      if (!trimmedInput.startsWith('#')) {
-        setTagError('Tags must start with # (e.g. #Revision)')
-        return
-      }
-      
-      // Extract tag name after #
-      const tagName = trimmedInput.substring(1).trim()
-      
-      if (!tagName) {
-        setTagError('Please enter a tag name after #')
-        return
-      }
-      
-      if (tagName.length < 2) {
-        setTagError('Each tag must be at least 2 characters after the #')
-        return
-      }
-      
-      if (tagName.length > 20) {
-        setTagError('Each tag must be at most 20 characters after the #')
-        return
-      }
-      
-      // Check for duplicates (case-insensitive)
-      const newTagWithHash = `#${tagName}`
-      if (values.tags.some(t => t.toLowerCase() === newTagWithHash.toLowerCase())) {
-        setTagError('This tag already exists')
-        return
-      }
-      
-      if (values.tags.length >= 5) {
-        setTagError('Maximum 5 tags allowed')
-        return
-      }
-      
-      const updatedTags = [...values.tags, newTagWithHash]
-      handleChange('tags', updatedTags)
-      setTagInput('')
-      setTagError('')
-    }
-  }
-
-  const removeTag = (tagToRemove) => {
-    const updatedTags = values.tags.filter((tag) => tag !== tagToRemove)
-    handleChange('tags', updatedTags)
-    setTagError('')
-  }
-
-  const handleFormSubmit = async (e) => {
-    e.preventDefault()
-    if (!canSubmit) {
-      showToast('Please fill all required fields correctly', 'error')
+  const onTagInputChange = (value) => {
+    setTagInput(value)
+    if (!value.trim()) {
+      setTagWarning('')
       return
     }
 
-    const isValid = validateAllFields()
-    if (isValid) {
-      try {
-        // Create classroom object with proper structure for ClassroomCard
-        const newClassroom = {
-          id: Date.now().toString(),
-          name: values.name,
-          description: values.classroomDescription,
-          module: values.classroomModule,
-          privacy: values.privacy,
-          tags: values.tags.map(t => t.replace(/^#+/, '')), // Remove # for storage
-          owner: user?.fullName || 'Unknown',
-          ownerName: user?.fullName || 'Unknown',
-          ownerId: user?.id || 'unknown',
-          ownerRole: user?.role || 'student',
-          members: 1,
-          memberCount: 1,
-          createdDate: new Date().toLocaleDateString(),
-          status: 'Active',
-          isActive: true,
+    if (!value.startsWith('#')) {
+      setTagWarning(`⚠️ Tags must start with # — try #${value.trim()} instead`)
+    } else {
+      setTagWarning('')
+    }
+  }
+
+  const addTag = () => {
+    const raw = tagInput.trim()
+    if (!raw) return
+
+    if (!raw.startsWith('#')) {
+      setTagWarning(`⚠️ Tags must start with # — try #${raw} instead`)
+      return
+    }
+
+    const normalized = raw.replace(/^#+/, '').trim()
+    if (normalized.length < 2 || normalized.length > 20) {
+      setErrors((prev) => ({ ...prev, tags: 'Please add at least 1 tag' }))
+      return
+    }
+
+    if (tags.length >= 5) {
+      setErrors((prev) => ({ ...prev, tags: 'Please add at least 1 tag' }))
+      return
+    }
+
+    const exists = tags.some((tag) => tag.toLowerCase() === normalized.toLowerCase())
+    if (exists) {
+      setTagInput('')
+      return
+    }
+
+    const updated = [...tags, normalized]
+    setTags(updated)
+    setTagInput('')
+    setTagWarning('')
+    setErrors((prev) => ({ ...prev, tags: '' }))
+  }
+
+  const removeTag = (tagToRemove) => {
+    const updated = tags.filter((tag) => tag !== tagToRemove)
+    setTags(updated)
+    if (updated.length === 0) {
+      setErrors((prev) => ({ ...prev, tags: 'Please add at least 1 tag' }))
+    }
+  }
+
+  const reset = () => {
+    setValues(initialValues)
+    setTags([])
+    setTagInput('')
+    setTagWarning('')
+    setErrors({})
+    setTouched({})
+  }
+
+  const handleSubmit = (event) => {
+    event.preventDefault()
+
+    const nextErrors = {
+      name: validateName(values.name),
+      description: validateDescription(values.description),
+      module: validateModule(values.module),
+      privacy: validatePrivacy(values.privacy),
+      tags: tags.length < 1 ? 'Please add at least 1 tag' : '',
+    }
+
+    setTouched({ name: true, description: true, module: true, privacy: true, tags: true })
+    setErrors(nextErrors)
+
+    if (Object.values(nextErrors).some(Boolean)) return
+
+    setIsSubmitting(true)
+
+    try {
+      const user = currentUser || (() => {
+        try {
+          return JSON.parse(localStorage.getItem('currentUser') || 'null')
+        } catch {
+          return null
         }
+      })() || { fullName: 'Unknown User', role: 'student', id: 'unknown' }
 
-        // Save to localStorage
-        const existingClassrooms = JSON.parse(localStorage.getItem('createdClassrooms') || '[]')
-        existingClassrooms.unshift(newClassroom)
-        localStorage.setItem('createdClassrooms', JSON.stringify(existingClassrooms))
-
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-        showToast('Classroom created successfully!', 'success')
-        resetForm()
-        setTagInput('')
-        setTagError('')
-        onSuccess?.()
-        onClose()
-      } catch (error) {
-        showToast('Failed to create classroom. Please try again.', 'error')
+      const newClassroom = {
+        id: Date.now().toString(),
+        name: values.name.trim(),
+        description: values.description.trim(),
+        module: values.module,
+        privacy: values.privacy,
+        tags: tags.map((tag) => tag.replace(/^#+/, '')),
+        owner: user.fullName || user.name || 'Unknown User',
+        ownerName: user.fullName || user.name || 'Unknown User',
+        ownerId: user.id || 'unknown',
+        ownerRole: user.role || 'student',
+        members: 1,
+        memberCount: 1,
+        createdDate: new Date().toLocaleDateString('en-GB'),
+        status: 'Active',
+        isActive: true,
+        price: values.price,
       }
+
+      let existing = []
+      try {
+        const parsed = JSON.parse(localStorage.getItem('createdClassrooms') || '[]')
+        existing = Array.isArray(parsed) ? parsed : []
+      } catch {
+        existing = []
+      }
+
+      localStorage.setItem('createdClassrooms', JSON.stringify([newClassroom, ...existing]))
+
+      if ((user.role || '').toLowerCase() === 'tutor') {
+        const users = (() => {
+          try {
+            const parsed = JSON.parse(localStorage.getItem('registeredUsers') || '[]')
+            return Array.isArray(parsed) ? parsed : []
+          } catch {
+            return []
+          }
+        })()
+        const students = users.filter((item) => (item?.role || '').toLowerCase() === 'student' && item?.id)
+        const tutorName = user.fullName || user.name || 'Tutor'
+        const notifications = students.map((student, index) => ({
+          id: `${Date.now()}${student.id}c${index}`,
+          userId: student.id,
+          title: 'New Classroom Available',
+          message: `${tutorName} created a new classroom '${newClassroom.name}' for ${newClassroom.module}. Request to join now!`,
+          type: 'classroom',
+          isRead: false,
+          link: `/classrooms/${newClassroom.id}`,
+          createdAt: new Date().toISOString(),
+        }))
+
+        const calendarItems = students.map((student, index) => ({
+          id: `${Date.now()}${student.id}cc${index}`,
+          title: `New Classroom: ${newClassroom.name}`,
+          category: 'Classroom Session',
+          date: new Date().toLocaleDateString('en-GB'),
+          description: `New classroom by ${tutorName} for ${newClassroom.module}. Click to join.`,
+          userId: student.id,
+          link: `/classrooms/${newClassroom.id}`,
+          status: 'upcoming',
+          createdAt: new Date().toISOString(),
+        }))
+
+        appendNotifications(notifications)
+        appendCalendarEvents(calendarItems)
+      }
+
+      showToast('Classroom created successfully!', 'success')
+      reset()
+      if (typeof onSuccess === 'function') onSuccess(newClassroom)
+      if (typeof onClose === 'function') onClose()
+    } catch {
+      showToast('Failed to create classroom. Please try again.', 'error')
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Create New Classroom">
-      <form onSubmit={handleFormSubmit} className="space-y-6">
+    <Modal isOpen={isOpen} onClose={onClose} title="Create Classroom" size="lg">
+      <form className="space-y-5" onSubmit={handleSubmit}>
         <div>
-          <Input
-            label="Classroom Name"
-            placeholder="e.g., CS1001 Study Squad"
-            value={values.name}
-            onChange={(e) => handleChange('name', e.target.value)}
-            onBlur={() => handleBlur('name')}
-            className={`${
-              touched.name && errors.name
-                ? 'border-red-500'
-                : touched.name && !errors.name
-                  ? 'border-emerald-500'
-                  : ''
-            }`}
-          />
-          {touched.name && errors.name && <FieldError error={errors.name} touched={true} />}
-          {touched.name && !errors.name && (
-            <p className="mt-1 text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-              <Check className="h-4 w-4" /> Looks good!
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-            Description
-          </label>
-          <textarea
-            rows={3}
-            className={`block w-full rounded-lg border bg-white dark:bg-gray-800 p-3 text-sm focus:ring-2 focus:ring-primary-500 ${
-              touched.classroomDescription && errors.classroomDescription
-                ? 'border-red-500 dark:border-red-500'
-                : touched.classroomDescription && !errors.classroomDescription
-                  ? 'border-emerald-500 dark:border-emerald-500'
-                  : 'border-gray-300 dark:border-gray-700'
-            }`}
-            placeholder="What is this classroom for?"
-            value={values.classroomDescription}
-            onChange={(e) => handleChange('classroomDescription', e.target.value)}
-            onBlur={() => handleBlur('classroomDescription')}
-          />
-          {charCounts.classroomDescription && (
-            <CharacterCounter
-              current={charCounts.classroomDescription.current}
-              max={charCounts.classroomDescription.max}
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Classroom Name *</label>
+          <div className="relative">
+            <input
+              type="text"
+              value={values.name}
+              onChange={(e) => setField('name', e.target.value)}
+              className={`w-full rounded-lg border bg-white dark:bg-gray-800 px-3 py-2 text-sm pr-9 ${errors.name ? 'border-red-500' : nameValid ? 'border-emerald-500' : 'border-gray-300 dark:border-gray-700'}`}
             />
-          )}
-          {touched.classroomDescription && errors.classroomDescription && (
-            <FieldError error={errors.classroomDescription} touched={true} />
-          )}
-          {touched.classroomDescription && !errors.classroomDescription && (
-            <p className="mt-1 text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-              <Check className="h-4 w-4" /> Looks good!
-            </p>
-          )}
+            {nameValid && <Check className="h-4 w-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2" />}
+          </div>
+          {touched.name && errors.name && <p className="text-sm text-red-600 dark:text-red-400 mt-1">{errors.name}</p>}
         </div>
 
         <div>
-          <Input
-            label="Module"
-            placeholder="e.g., CS1001, MTH2005"
-            value={values.classroomModule}
-            onChange={(e) => handleChange('classroomModule', e.target.value)}
-            onBlur={() => handleBlur('classroomModule')}
-            className={`${
-              touched.classroomModule && errors.classroomModule
-                ? 'border-red-500'
-                : touched.classroomModule && !errors.classroomModule
-                  ? 'border-emerald-500'
-                  : ''
-            }`}
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description *</label>
+          <textarea
+            rows={4}
+            value={values.description}
+            onChange={(e) => setField('description', e.target.value.slice(0, 300))}
+            className={`w-full rounded-lg border bg-white dark:bg-gray-800 px-3 py-2 text-sm resize-none ${errors.description ? 'border-red-500' : 'border-gray-300 dark:border-gray-700'}`}
           />
-          {touched.classroomModule && errors.classroomModule && (
-            <FieldError error={errors.classroomModule} touched={true} />
-          )}
-          {touched.classroomModule && !errors.classroomModule && (
-            <p className="mt-1 text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-              <Check className="h-4 w-4" /> Looks good!
-            </p>
-          )}
+          <div className="flex justify-between mt-1">
+            <span className="text-sm text-red-600 dark:text-red-400">{touched.description ? errors.description || '' : ''}</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">{values.description.length}/300</span>
+          </div>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-            Privacy Setting
-          </label>
-          <div className="grid grid-cols-2 gap-4">
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Module *</label>
+          <select
+            value={values.module}
+            onChange={(e) => setField('module', e.target.value)}
+            className={`w-full rounded-lg border bg-white dark:bg-gray-800 px-3 py-2 text-sm ${errors.module ? 'border-red-500' : 'border-gray-300 dark:border-gray-700'}`}
+          >
+            <option value="">Select a module</option>
+            {MODULE_OPTIONS.map((module) => (
+              <option key={module} value={module}>{module}</option>
+            ))}
+          </select>
+          {touched.module && errors.module && <p className="text-sm text-red-600 dark:text-red-400 mt-1">{errors.module}</p>}
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Privacy *</label>
+          <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={() => handleChange('privacy', 'shared')}
-              className={`flex items-center justify-center gap-2 p-3 rounded-lg border transition-all ${
-                values.privacy === 'shared'
-                  ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/20 dark:text-primary-400 ring-1 ring-primary-500'
-                  : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
-              }`}
-            >
-              <Unlock className="h-4 w-4" />
-              <span className="font-medium text-sm">Shared</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleChange('privacy', 'private')}
-              className={`flex items-center justify-center gap-2 p-3 rounded-lg border transition-all ${
-                values.privacy === 'private'
-                  ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/20 dark:text-primary-400 ring-1 ring-primary-500'
-                  : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'
-              }`}
+              onClick={() => setField('privacy', 'private')}
+              className={`rounded-lg border px-3 py-2 text-sm font-medium flex items-center justify-center gap-2 ${values.privacy === 'private' ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300'}`}
             >
               <Lock className="h-4 w-4" />
-              <span className="font-medium text-sm">Private</span>
+              Private
+            </button>
+            <button
+              type="button"
+              onClick={() => setField('privacy', 'shared')}
+              className={`rounded-lg border px-3 py-2 text-sm font-medium flex items-center justify-center gap-2 ${values.privacy === 'shared' ? 'border-primary-500 bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300'}`}
+            >
+              <Unlock className="h-4 w-4" />
+              Shared
             </button>
           </div>
+          {touched.privacy && errors.privacy && <p className="text-sm text-red-600 dark:text-red-400 mt-1">{errors.privacy}</p>}
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-            Tags (1-5)
-          </label>
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                placeholder="Type # followed by your tag (e.g. #Revision)"
-                value={tagInput}
-                onChange={handleTagInput}
-                onKeyDown={handleTagKeyDown}
-                className={`flex-1 rounded-lg border bg-white dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 ${
-                  (errors.tags && touched.tags) || tagError
-                    ? 'border-red-500 dark:border-red-500'
-                    : values.tags.length > 0 && !errors.tags
-                      ? 'border-emerald-500 dark:border-emerald-500'
-                      : 'border-gray-300 dark:border-gray-700'
-                }`}
-              />
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Tags *</label>
+          <input
+            type="text"
+            value={tagInput}
+            onChange={(e) => onTagInputChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                addTag()
+              }
+            }}
+            placeholder="Type #tag and press Enter"
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+          />
+          {tagWarning && <p className="text-sm text-amber-600 dark:text-amber-400 mt-1">{tagWarning}</p>}
+          {touched.tags && errors.tags && <p className="text-sm text-red-600 dark:text-red-400 mt-1">{errors.tags}</p>}
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {tags.length} tags added — you can add {Math.max(0, 5 - tags.length)} more
+          </p>
+          {tags.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {tags.map((tag) => (
+                <span key={tag} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+                  #{tag}
+                  <button type="button" onClick={() => removeTag(tag)}>
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Type a # followed by your tag and press Enter (e.g. #Revision)
-            </p>
-            {tagError && <FieldError error={tagError} touched={true} />}
-            {values.tags.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {values.tags.map((tag) => (
-                  <div
-                    key={tag}
-                    className="inline-flex items-center gap-2 bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 px-3 py-1.5 rounded-full text-sm font-medium"
-                  >
-                    <span>{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeTag(tag)}
-                      className="hover:text-primary-900 dark:hover:text-primary-200 transition-colors"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {touched.tags && errors.tags && <FieldError error={errors.tags} touched={true} />}
-          </div>
+          )}
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-              Price
-            </label>
-            <span className="text-sm font-semibold text-primary-600 dark:text-primary-400">
-              Rs. {values.price}
-            </span>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Price</label>
+            <span className="text-sm font-semibold text-primary-600 dark:text-primary-300">{values.price === 0 ? 'Free' : `Rs. ${values.price}`}</span>
           </div>
           <input
             type="range"
-            min="500"
-            max="1000"
-            step="50"
+            min={0}
+            max={1000}
+            step={50}
             value={values.price}
-            onChange={(e) => handleChange('price', parseInt(e.target.value))}
-            className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-primary-600"
+            onChange={(e) => setField('price', Number(e.target.value))}
+            className="w-full accent-primary-600"
           />
-          <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
-            <span>Rs. 500</span>
-            <span>Rs. 1000</span>
-          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            Set to Free for student peer-learning groups.
+            <br />
+            Set a price when a tutor is involved in the session.
+          </p>
         </div>
 
-        <div className="flex justify-end gap-3 pt-4">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!canSubmit}>
-            Create Classroom
-          </Button>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" isLoading={isSubmitting} disabled={!canSubmit}>Create Classroom</Button>
         </div>
       </form>
     </Modal>
   )
 }
+
+

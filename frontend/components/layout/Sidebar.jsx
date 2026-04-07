@@ -5,8 +5,8 @@ import {
   LayoutDashboard,
   Library,
   Upload,
-  Bell,
   ShieldCheck,
+  BarChart3,
   Users,
   FileText,
   DollarSign,
@@ -18,13 +18,14 @@ import { useAuth } from '../../context/AuthContext'
 import { Avatar } from '../ui/Avatar'
 
 export function Sidebar({ isOpen, setIsOpen }) {
-  const { currentUser, switchRole, isStudent, isTutor, isRep, isAdmin } =
+  const { currentUser, isStudent, isTutor, isRep, isAdmin } =
     useAuth()
+  const dashboardPath = isAdmin ? '/admin-dashboard' : isTutor ? '/tutor-dashboard' : '/dashboard'
   const navItems = [
     {
       name: 'Dashboard',
       icon: LayoutDashboard,
-      path: '/dashboard',
+      path: dashboardPath,
     },
     {
       name: 'Materials Library',
@@ -40,11 +41,6 @@ export function Sidebar({ isOpen, setIsOpen }) {
       name: 'Sessions',
       icon: Calendar,
       path: '/sessions',
-    },
-    {
-      name: 'Notifications',
-      icon: Bell,
-      path: '/notifications',
     },
   ]
   if (isStudent) {
@@ -81,6 +77,11 @@ export function Sidebar({ isOpen, setIsOpen }) {
         name: 'Moderation',
         icon: ShieldCheck,
         path: '/admin/moderation',
+      },
+      {
+        name: 'Analytics',
+        icon: BarChart3,
+        path: '/admin/analytics',
       },
       {
         name: 'User Management',
@@ -167,24 +168,7 @@ export function Sidebar({ isOpen, setIsOpen }) {
           )}
         </div>
 
-        {/* Role Switcher (Demo Only) */}
-        {isOpen && (
-          <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-800">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-              Switch Role (Demo)
-            </p>
-            <select
-              className="w-full text-xs bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-1"
-              value={currentUser.role}
-              onChange={(e) => switchRole(e.target.value)}
-            >
-              <option value="student">Student</option>
-              <option value="tutor">Tutor</option>
-              <option value="representative">Representative</option>
-              <option value="admin">Admin</option>
-            </select>
-          </div>
-        )}
+
       </div>
     </motion.aside>
   )

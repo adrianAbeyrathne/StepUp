@@ -1,272 +1,194 @@
+import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import {
-  Upload,
-  DollarSign,
-  Users,
-  BookOpen,
-  Clock,
-  Calendar,
-  ArrowRight,
-  TrendingUp,
-  CheckCircle,
-} from 'lucide-react'
-import { Button } from '../ui/Button'
+import { Calendar, CheckCircle, Clock, Upload, XCircle } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { Button } from '../ui/Button'
+import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
-import { mockSessions, mockMaterials } from '../../data/mockData'
+import { mockSessions } from '../../data/mockData'
+import { addNotification } from '../../utils/notificationHelper'
+import {
+  getCombinedMaterials,
+  getRegisteredUsers,
+  getUserDisplayName,
+  normalizeStatus,
+  setMaterialStatus,
+} from '../../utils/contentWorkflow'
 
 export function TutorDashboard() {
-  const { currentUser } = useAuth()
   const navigate = useNavigate()
+  const { currentUser, isTutor, isAdmin } = useAuth()
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [openRejectById, setOpenRejectById] = useState({})
+  const [rejectReasonById, setRejectReasonById] = useState({})
 
-  // Get tutor's scheduled sessions
-  const myScheduledSessions = mockSessions.filter((s) => s.tutorId === currentUser.id)
+  const canVerify = isTutor || isAdmin
 
-  // Get tutor's uploaded materials
-  const myMaterials = mockMaterials.filter((m) => m.uploadedBy.id === currentUser.id)
+  const myScheduledSessions = mockSessions.filter((session) => session.tutorId === currentUser.id)
+  const pendingMaterials = useMemo(
+    () =>
+      getCombinedMaterials({ includeHidden: true }).filter(
+        (item) => normalizeStatus(item.status) === 'Pending Verification',
+      ),
+    [refreshTick],
+  )
 
-  // Calculate earnings (mock)
-  const totalEarnings = myScheduledSessions.reduce((sum, s) => sum + s.price, 0)
-  const totalStudents = new Set(myScheduledSessions.flatMap((s) => s.enrolledStudents)).size
+  const notifyUploader = (material, payload) => {
+    const users = getRegisteredUsers()
+    const directId = material?.uploaderId || material?.uploadedById
+    const uploader = getUserDisplayName(material?.uploadedBy)
+    const matched = users.find((item) => {
+      if (directId && item.id?.toString() === directId?.toString()) return true
+      return getUserDisplayName(item).toLowerCase() === uploader.toLowerCase()
+    })
+    if (!matched?.id) return
+    addNotification(matched.id, payload.title, payload.message, payload.type, `/library/${material?.id}`)
+  }
 
-  // Count verified materials
-  const verifiedCount = myMaterials.filter((m) => m.status === 'verified').length
-  const pendingCount = myMaterials.filter((m) => m.status === 'pending').length
+  const handleVerify = (material) => {
+    if (!canVerify) {
+      showToast('You do not have permission to verify materials', 'error')
+      return
+    }
 
-  const stats = [
-    {
-      label: 'Total Earnings',
-      value: `Rs. ${totalEarnings.toLocaleString()}`,
-      icon: DollarSign,
-      color: 'bg-emerald-500',
-    },
-    {
-      label: 'Students Booked',
-      value: totalStudents,
-      icon: Users,
-      color: 'bg-blue-500',
-    },
-    {
-      label: 'Materials Uploaded',
-      value: myMaterials.length,
-      icon: BookOpen,
-      color: 'bg-purple-500',
-    },
-    {
-      label: 'Verified Content',
-      value: verifiedCount,
-      icon: CheckCircle,
-      color: 'bg-amber-500',
-    },
-  ]
+    setMaterialStatus(material.id, 'Verified', {
+      verifiedBy: currentUser?.fullName || currentUser?.name || 'Tutor',
+      verifiedDate: new Date().toLocaleDateString('en-GB'),
+      rejectionReason: '',
+    })
+    notifyUploader(material, {
+      title: 'Material Verified ✓',
+      message: `Your material '${material.title}' has been verified and is now trusted by students.`,
+      type: 'verified',
+    })
+    showToast('Material verified successfully!', 'success')
+    setRefreshTick((prev) => prev + 1)
+  }
+
+  const handleReject = (material) => {
+    if (!canVerify) {
+      showToast('You do not have permission to verify materials', 'error')
+      return
+    }
+
+    const reason = (rejectReasonById[material.id] || '').trim()
+    if (!reason || reason.length < 10) {
+      showToast('Please provide a reason for rejection', 'error')
+      return
+    }
+
+    setMaterialStatus(material.id, 'Rejected', {
+      rejectedBy: currentUser?.fullName || currentUser?.name || 'Tutor',
+      rejectedDate: new Date().toLocaleDateString('en-GB'),
+      rejectionReason: reason,
+    })
+    notifyUploader(material, {
+      title: 'Material Rejected',
+      message: `Your material '${material.title}' was rejected. Please review and re-upload.`,
+      type: 'rejected',
+    })
+    showToast('Material rejected.', 'info')
+    setOpenRejectById((prev) => ({ ...prev, [material.id]: false }))
+    setRefreshTick((prev) => prev + 1)
+  }
 
   return (
     <div className="space-y-8">
-      {/* Welcome Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white font-display">
-            Welcome back, {(currentUser.fullName || currentUser.name || 'User').split(' ')[0]}! 👋
+            Welcome back, {(currentUser.fullName || currentUser.name || 'Tutor').split(' ')[0]}!
           </h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Manage your sessions, materials, and earnings.
-          </p>
+          <p className="text-gray-500 dark:text-gray-400 mt-1">Manage sessions and verify pending student materials.</p>
         </div>
-        <div className="flex gap-3 flex-wrap">
-          <Button
-            leftIcon={<Calendar className="h-4 w-4" />}
-            onClick={() => navigate('/sessions')}
-          >
+        <div className="flex gap-3">
+          <Button leftIcon={<Calendar className="h-4 w-4" />} onClick={() => navigate('/sessions')}>
             Schedule Session
           </Button>
-          <Button
-            variant="secondary"
-            leftIcon={<Upload className="h-4 w-4" />}
-            onClick={() => navigate('/upload')}
-          >
+          <Button variant="secondary" leftIcon={<Upload className="h-4 w-4" />} onClick={() => navigate('/upload')}>
             Upload Material
           </Button>
         </div>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat, index) => (
-          <motion.div
-            key={stat.label}
-            initial={{
-              opacity: 0,
-              y: 20,
-            }}
-            animate={{
-              opacity: 1,
-              y: 0,
-            }}
-            transition={{
-              delay: index * 0.1,
-            }}
-            className="bg-white dark:bg-gray-800 p-6 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div
-                className={`p-3 rounded-lg ${stat.color} bg-opacity-10`}
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Verify Materials</h2>
+        {pendingMaterials.length === 0 ? (
+          <p className="text-gray-500 dark:text-gray-400">No materials pending verification at this time.</p>
+        ) : (
+          <div className="space-y-4">
+            {pendingMaterials.map((material, index) => (
+              <motion.div
+                key={material.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: index * 0.05 }}
+                className="rounded-lg border border-gray-200 dark:border-gray-700 p-4"
               >
-                <stat.icon className="h-6 w-6" style={{
-                  color: stat.color.replace('bg-', '').split('-')[0] === 'emerald' ? '#10b981' :
-                         stat.color.replace('bg-', '').split('-')[0] === 'blue' ? '#3b82f6' :
-                         stat.color.replace('bg-', '').split('-')[0] === 'purple' ? '#a855f7' :
-                         '#f59e0b'
-                }} />
-              </div>
-            </div>
-            <h3 className="text-2xl font-bold text-gray-900 dark:text-white">
-              {stat.value}
-            </h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {stat.label}
-            </p>
-          </motion.div>
-        ))}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-gray-900 dark:text-white">{material.title}</h3>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      {material.contentType} • {material.module} • {material.uploadDate || '-'} •{' '}
+                      {material.uploadedBy?.name || material.uploadedBy || 'Unknown'}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="success" onClick={() => handleVerify(material)}>
+                      <CheckCircle className="h-4 w-4 mr-1" />
+                      Verify
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setOpenRejectById((prev) => ({ ...prev, [material.id]: !prev[material.id] }))}
+                    >
+                      <XCircle className="h-4 w-4 mr-1" />
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+
+                {openRejectById[material.id] && (
+                  <div className="mt-3 space-y-2">
+                    <textarea
+                      rows={3}
+                      value={rejectReasonById[material.id] || ''}
+                      onChange={(e) => setRejectReasonById((prev) => ({ ...prev, [material.id]: e.target.value }))}
+                      placeholder="Please provide a reason for rejection (minimum 10 characters)"
+                      className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm resize-none"
+                    />
+                    <Button size="sm" variant="danger" onClick={() => handleReject(material)}>
+                      Confirm Rejection
+                    </Button>
+                  </div>
+                )}
+              </motion.div>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* My Scheduled Sessions */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-              My Scheduled Sessions
-            </h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => navigate('/sessions')}
-            >
-              View All
-            </Button>
-          </div>
-          {myScheduledSessions.length > 0 ? (
-            <div className="space-y-4">
-              {myScheduledSessions.slice(0, 4).map((session) => (
-                <motion.div
-                  key={session.id}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:shadow-md transition-all"
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-gray-900 dark:text-white">
-                        {session.title}
-                      </h3>
-                      <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                        {session.description}
-                      </p>
-                      <div className="flex gap-4 mt-3 text-xs text-gray-500">
-                        <span className="flex items-center gap-1">
-                          <Calendar className="h-3 w-3" />
-                          {new Date(session.date).toLocaleDateString()}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {session.time}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Users className="h-3 w-3" />
-                          {session.enrolledStudents.length}/{session.maxStudents}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        Rs. {session.price}
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">per session</p>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-12 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
-              <Calendar className="h-8 w-8 text-gray-400 mx-auto mb-2" />
-              <p className="text-gray-500">No scheduled sessions yet</p>
-              <Button
-                size="sm"
-                onClick={() => navigate('/sessions')}
-                className="mt-4"
-              >
-                Schedule Your First Session
-              </Button>
-            </div>
-          )}
-        </div>
-
-        {/* Sidebar: Materials & Status */}
-        <div className="space-y-6">
-          {/* My Materials */}
-          <div>
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
-              My Uploaded Materials
-            </h2>
-            {myMaterials.length > 0 ? (
-              <div className="space-y-3">
-                {myMaterials.slice(0, 5).map((material) => (
-                  <div
-                    key={material.id}
-                    className="p-3 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
-                  >
-                    <div className="flex items-start justify-between Gap-2">
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm text-gray-900 dark:text-white line-clamp-1">
-                          {material.title}
-                        </p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">
-                          {material.module}
-                        </p>
-                      </div>
-                      <span className={`flex-shrink-0 text-xs px-2 py-1 rounded-full ${
-                        material.status === 'verified'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                          : material.status === 'pending'
-                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-                          : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-                      }`}>
-                        {material.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-6 bg-gray-50 dark:bg-gray-800/50 rounded-lg">
-                <p className="text-sm text-gray-500">No materials uploaded</p>
-              </div>
-            )}
-          </div>
-
-          {/* Status Summary */}
-          <div className="bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700">
-            <h3 className="font-semibold text-gray-900 dark:text-white mb-3">
-              Content Status
-            </h3>
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between p-2 rounded bg-emerald-50 dark:bg-emerald-900/20">
-                <span className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle className="h-4 w-4" />
-                  Verified
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">Upcoming Sessions</h2>
+        {myScheduledSessions.length === 0 ? (
+          <p className="text-gray-500 dark:text-gray-400">No scheduled sessions yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {myScheduledSessions.slice(0, 4).map((session) => (
+              <div key={session.id} className="flex items-center justify-between rounded-lg bg-gray-50 dark:bg-gray-900 px-3 py-2">
+                <div>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{session.title}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{session.date} at {session.time}</p>
+                </div>
+                <span className="text-xs text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  {session.duration} min
                 </span>
-                <span className="font-semibold">{verifiedCount}</span>
               </div>
-              <div className="flex items-center justify-between p-2 rounded bg-amber-50 dark:bg-amber-900/20">
-                <span className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
-                  <Clock className="h-4 w-4" />
-                  Pending
-                </span>
-                <span className="font-semibold">{pendingCount}</span>
-              </div>
-            </div>
+            ))}
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

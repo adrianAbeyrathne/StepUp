@@ -1,16 +1,51 @@
-import React from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { Menu, Search, Sun, Moon, Bell, LogOut } from 'lucide-react'
 import { useTheme } from '../../context/ThemeContext'
 import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../ui/Avatar'
-import { Button } from '../ui/Button'
 import { showToast } from '../ui/Toast'
+import { getNotificationUpdateEventName, getNotificationsForUser } from '../../utils/notificationHelper'
 
-export function Header({ toggleSidebar, title }) {
+export function Header({ toggleSidebar, title, onOpenNotifications }) {
   const { theme, toggleTheme } = useTheme()
   const { currentUser, logout } = useAuth()
   const navigate = useNavigate()
+  const [notificationTick, setNotificationTick] = useState(0)
+  const [shakeBell, setShakeBell] = useState(false)
+  const previousUnreadRef = useRef(0)
+  const eventName = getNotificationUpdateEventName()
+
+  const unreadCount = useMemo(() => {
+    if (!currentUser?.id) return 0
+    return getNotificationsForUser(currentUser.id).filter((item) => !item.isRead).length
+  }, [currentUser?.id, notificationTick])
+
+  useEffect(() => {
+    const onAnyNotificationUpdate = () => setNotificationTick((prev) => prev + 1)
+    const onStorage = (event) => {
+      if (event.key === 'notifications') onAnyNotificationUpdate()
+    }
+
+    window.addEventListener(eventName, onAnyNotificationUpdate)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(eventName, onAnyNotificationUpdate)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [eventName])
+
+  useEffect(() => {
+    const prev = previousUnreadRef.current
+    if (unreadCount > prev) {
+      setShakeBell(true)
+      const timer = setTimeout(() => setShakeBell(false), 900)
+      previousUnreadRef.current = unreadCount
+      return () => clearTimeout(timer)
+    }
+    previousUnreadRef.current = unreadCount
+  }, [unreadCount])
 
   const handleLogout = () => {
     logout()
@@ -60,10 +95,24 @@ export function Header({ toggleSidebar, title }) {
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
         </div>
 
-        <button className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 relative">
+        <motion.button
+          animate={
+            shakeBell
+              ? { rotate: [0, -14, 14, -10, 10, 0] }
+              : { rotate: 0 }
+          }
+          transition={{ duration: 0.6 }}
+          onClick={() => onOpenNotifications?.()}
+          className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 relative"
+          title="Notifications"
+        >
           <Bell className="h-5 w-5" />
-          <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
-        </button>
+          {unreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center ring-2 ring-white dark:ring-gray-900">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          )}
+        </motion.button>
 
         <button
           onClick={toggleTheme}

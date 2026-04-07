@@ -1,20 +1,35 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose')
 
-const ClassroomSchema = new mongoose.Schema({
+const joinRequestSchema = new mongoose.Schema({
+  userId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  requestedAt: { type: Date, default: Date.now },
+  status: {
+    type: String,
+    default: 'Pending',
+    enum: ['Pending', 'Approved', 'Rejected']
+  }
+})
+
+const classroomSchema = new mongoose.Schema({
   name: {
     type: String,
-    required: [true, 'Please provide a classroom name'],
+    required: [true, 'Classroom name is required'],
     trim: true,
-    maxlength: [100, 'Classroom name cannot exceed 100 characters']
+    minlength: [3, 'Name must be at least 3 characters'],
+    maxlength: [60, 'Name cannot exceed 60 characters']
   },
   description: {
     type: String,
+    required: [true, 'Description is required'],
     trim: true,
-    maxlength: [500, 'Description cannot exceed 500 characters']
+    maxlength: [300, 'Description cannot exceed 300 characters']
   },
   module: {
     type: String,
-    required: [true, 'Please provide a module'],
+    required: [true, 'Module is required'],
     trim: true
   },
   privacy: {
@@ -26,62 +41,32 @@ const ClassroomSchema = new mongoose.Schema({
     }
   },
   tags: [{
-    type: String
+    type: String,
+    trim: true
   }],
   owner: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true
+    required: [true, 'Owner is required']
   },
   members: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   }],
-  joinRequests: [{
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User'
-    },
-    requestedAt: {
-      type: Date,
-      default: Date.now
-    },
-    status: {
-      type: String,
-      enum: ['Pending', 'Approved', 'Rejected'],
-      default: 'Pending'
-    }
-  }],
-  pinnedResources: [{
-    type: String
-  }],
+  joinRequests: [joinRequestSchema],
+  pinnedResources: [{ type: String }],
   price: {
     type: Number,
-    default: 0
+    default: 0,
+    min: [0, 'Price cannot be negative'],
+    max: [1000, 'Price cannot exceed Rs. 1000']
   },
-  isActive: {
-    type: Boolean,
-    default: true
-  },
-  createdAt: {
-    type: Date,
-    default: Date.now
-  },
-  updatedAt: {
-    type: Date,
-    default: Date.now
-  }
-});
-
-// Update updatedAt on save
-ClassroomSchema.pre('save', function(next) {
-  this.updatedAt = Date.now();
-  next();
-});
+  isActive: { type: Boolean, default: true }
+}, { timestamps: true })
 
 // Indexes
-ClassroomSchema.index({ owner: 1 });
-ClassroomSchema.index({ members: 1 });
-ClassroomSchema.index({ privacy: 1 });
+classroomSchema.index({ owner: 1 })
+classroomSchema.index({ members: 1 })
+classroomSchema.index({ privacy: 1 })
 
-module.exports = mongoose.model('Classroom', ClassroomSchema);
+module.exports = mongoose.model('Classroom', classroomSchema)

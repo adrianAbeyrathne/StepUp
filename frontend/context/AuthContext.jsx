@@ -1,6 +1,25 @@
 import React, { useState, createContext, useContext, useEffect } from 'react'
+import { ensureUserDefaults } from '../utils/contentWorkflow'
 
 const AuthContext = createContext(undefined)
+const ACCOUNT_HINTS_KEY = 'stepupAccountHints'
+
+function readArray(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function rememberAccountHint(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase()
+  if (!normalizedEmail) return
+  const hints = readArray(ACCOUNT_HINTS_KEY)
+  const next = [normalizedEmail, ...hints.filter((item) => String(item || '').toLowerCase() !== normalizedEmail)].slice(0, 12)
+  localStorage.setItem(ACCOUNT_HINTS_KEY, JSON.stringify(next))
+}
 
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null)
@@ -8,6 +27,7 @@ export function AuthProvider({ children }) {
 
   // Initialize auth state from localStorage on mount
   useEffect(() => {
+    ensureUserDefaults()
     const stored = localStorage.getItem('currentUser')
     if (stored) {
       try {
@@ -26,7 +46,13 @@ export function AuthProvider({ children }) {
     
     const user = users.find((u) => u.email === email && u.password === password)
     if (user) {
+      if (user.suspended) {
+        return { success: false, error: 'Your account is suspended. Please contact an administrator.' }
+      }
+      // Store user data and a mock token
       localStorage.setItem('currentUser', JSON.stringify(user))
+      localStorage.setItem('authToken', 'mock_token_' + user.id)
+      rememberAccountHint(user.email || email)
       setCurrentUser(user)
       return { success: true, user }
     }
@@ -46,10 +72,24 @@ export function AuthProvider({ children }) {
     const newUser = {
       id: 'user_' + Date.now() + Math.random().toString(36).substr(2, 9),
       ...userData,
+      trustScore: typeof userData.trustScore === 'number' ? userData.trustScore : 100,
     }
     
     users.push(newUser)
     localStorage.setItem('registeredUsers', JSON.stringify(users))
+    rememberAccountHint(newUser.email)
+    try {
+      const activity = JSON.parse(localStorage.getItem('platformActivityLog') || '[]')
+      const log = Array.isArray(activity) ? activity : []
+      log.unshift({
+        id: `act_${Date.now()}`,
+        message: `New user registered: ${newUser.fullName || newUser.name || newUser.email}`,
+        at: new Date().toISOString(),
+      })
+      localStorage.setItem('platformActivityLog', JSON.stringify(log.slice(0, 100)))
+    } catch {
+      // ignore
+    }
     
     return { success: true, user: newUser }
   }
@@ -57,15 +97,6 @@ export function AuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem('currentUser')
     setCurrentUser(null)
-  }
-
-  const switchRole = (role) => {
-    // For demo purposes - switches the role of current user
-    if (currentUser) {
-      const updated = { ...currentUser, role }
-      setCurrentUser(updated)
-      localStorage.setItem('currentUser', JSON.stringify(updated))
-    }
   }
 
   const isAdmin = currentUser?.role === 'admin'
@@ -83,7 +114,6 @@ export function AuthProvider({ children }) {
         login,
         register,
         logout,
-        switchRole,
         isAdmin,
         isTutor,
         isRep,

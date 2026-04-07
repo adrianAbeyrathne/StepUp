@@ -1,281 +1,696 @@
-import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
-  Download,
-  Share2,
-  Flag,
-  Star,
-  FileText,
-  ShieldCheck,
+  BookOpen,
+  Calendar,
   Clock,
-  ThumbsUp,
+  Download,
+  FileText,
+  FileX,
+  Flag,
+  History,
+  Layers,
+  Tag,
+  Upload,
+  Video,
 } from 'lucide-react'
-import { mockMaterials, mockVersions } from '../data/mockData'
-import { StatusBadge } from '../components/materials/StatusBadge'
-import { VersionTimeline } from '../components/materials/VersionTimeline'
-import { ReportModal } from '../components/materials/ReportModal'
 import { Button } from '../components/ui/Button'
 import { Avatar } from '../components/ui/Avatar'
 import { Badge } from '../components/ui/Badge'
+import { StatusBadge } from '../components/materials/StatusBadge'
+import { VersionTimeline } from '../components/materials/VersionTimeline'
+import { showToast } from '../components/ui/Toast'
 import { useAuth } from '../context/AuthContext'
+import { addNotificationToUsers } from '../utils/notificationHelper'
+import {
+  buildMaterialPlaceholderContent,
+  canDownloadVerifiedMaterial,
+  incrementMaterialDownloadCount,
+  triggerTextDownload,
+} from '../utils/fileDownload'
+import {
+  addAdminNotification,
+  getCombinedMaterials,
+  getMaterialById,
+  getReports,
+  getUploadedMaterials,
+  setUploadedMaterials,
+  addReport,
+} from '../utils/contentWorkflow'
+
+const ACCEPTED_EXTENSIONS = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.mp4', '.png', '.jpg', '.jpeg']
+const MAX_FILE_SIZE = 10 * 1024 * 1024
+
+function normalizeType(type) {
+  const raw = (type || '').toString().toLowerCase().trim()
+  if (raw === 'past papers' || raw === 'past-paper' || raw === 'past-papers') return 'Past Papers'
+  if (raw === 'recordings' || raw === 'recording') return 'Recordings'
+  if (raw === 'summaries' || raw === 'summary') return 'Summaries'
+  return 'Notes'
+}
+
+function normalizeStatus(status) {
+  const raw = (status || '').toString().toLowerCase().trim()
+  if (raw === 'verified') return 'Verified'
+  if (raw === 'rejected') return 'Rejected'
+  if (raw === 'under review' || raw === 'under-review') return 'Under Review'
+  if (raw === 'flagged') return 'Flagged'
+  return 'Pending Verification'
+}
+
+function normalizeYear(year) {
+  const raw = (year || '').toString().toLowerCase()
+  if (raw.includes('1st')) return 'Year 1'
+  if (raw.includes('2nd')) return 'Year 2'
+  if (raw.includes('3rd')) return 'Year 3'
+  return year || 'Year 1'
+}
+
+function formatDateFromMaterial(material) {
+  if (material.uploadDate) return material.uploadDate
+  if (material.uploadedAt) {
+    const parsed = new Date(material.uploadedAt)
+    if (!Number.isNaN(parsed.getTime())) return parsed.toLocaleDateString('en-GB')
+  }
+  return new Date().toLocaleDateString('en-GB')
+}
+
+function formatFileSize(bytes) {
+  if (!bytes || Number.isNaN(bytes)) return '0 KB'
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function uploaderName(uploadedBy) {
+  if (!uploadedBy) return 'Unknown User'
+  if (typeof uploadedBy === 'string') return uploadedBy
+  return uploadedBy.fullName || uploadedBy.name || 'Unknown User'
+}
+
+function uploaderRole(material) {
+  if (material.uploaderRole) return material.uploaderRole
+  if (typeof material.uploadedBy === 'object' && material.uploadedBy.role) return material.uploadedBy.role
+  return 'student'
+}
+
+function ContentTypeBadge({ type }) {
+  const normalized = normalizeType(type)
+  const config = {
+    Notes: {
+      cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+      icon: FileText,
+    },
+    'Past Papers': {
+      cls: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+      icon: BookOpen,
+    },
+    Recordings: {
+      cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+      icon: Video,
+    },
+    Summaries: {
+      cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+      icon: Layers,
+    },
+  }
+  const item = config[normalized] || config.Notes
+  const Icon = item.icon
+
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-semibold ${item.cls}`}>
+      <Icon className="h-4 w-4" />
+      {normalized}
+    </span>
+  )
+}
+
+function ReportForm({ onSubmit, onCancel }) {
+  const [reason, setReason] = useState('')
+  const [comment, setComment] = useState('')
+  const [errors, setErrors] = useState({})
+
+  const submit = () => {
+    const nextErrors = {}
+    if (!reason) nextErrors.reason = 'Please select a reason for reporting'
+    if (comment.trim() && comment.trim().length < 10) {
+      nextErrors.comment = 'Comment must be at least 10 characters if provided'
+    }
+    if (comment.length > 300) {
+      nextErrors.comment = 'Comment must be at least 10 characters if provided'
+    }
+
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+
+    onSubmit({ reason, comment: comment.trim() })
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0, y: -4 }}
+      animate={{ opacity: 1, height: 'auto', y: 0 }}
+      exit={{ opacity: 0, height: 0, y: -4 }}
+      className="mt-4 p-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 space-y-3"
+    >
+      <div>
+        <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">Reason *</label>
+        <select
+          value={reason}
+          onChange={(e) => {
+            setReason(e.target.value)
+            setErrors((prev) => ({ ...prev, reason: '' }))
+          }}
+          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+        >
+          <option value="">Select reason</option>
+          <option value="Incorrect Content">Incorrect Content</option>
+          <option value="Inappropriate">Inappropriate</option>
+          <option value="Duplicate">Duplicate</option>
+          <option value="Copyright Issue">Copyright Issue</option>
+          <option value="Other">Other</option>
+        </select>
+        {errors.reason && <p className="text-sm text-red-600 dark:text-red-400 mt-1">{errors.reason}</p>}
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">Comments (Optional)</label>
+        <textarea
+          rows={3}
+          value={comment}
+          onChange={(e) => {
+            setComment(e.target.value.slice(0, 300))
+            setErrors((prev) => ({ ...prev, comment: '' }))
+          }}
+          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm resize-none"
+        />
+        <div className="flex justify-between mt-1">
+          <span className="text-sm text-red-600 dark:text-red-400">{errors.comment || ''}</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">{comment.length}/300</span>
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        <Button size="sm" onClick={submit}>Submit Report</Button>
+        <Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button>
+      </div>
+    </motion.div>
+  )
+}
+
+function VersionUploadForm({ currentFileName, onSubmit, onCancel }) {
+  const [file, setFile] = useState(null)
+  const [changelog, setChangelog] = useState('')
+  const [errors, setErrors] = useState({})
+
+  const validateFile = (candidate) => {
+    if (!candidate) return 'Please upload a file'
+
+    const extension = `.${(candidate.name || '').split('.').pop().toLowerCase()}`
+    if (!ACCEPTED_EXTENSIONS.includes(extension)) {
+      return 'Only PDF, Word, PowerPoint, image and video files are allowed'
+    }
+    if (candidate.size > MAX_FILE_SIZE) {
+      return 'File size must be under 10MB'
+    }
+    if ((candidate.name || '').trim() === (currentFileName || '').trim()) {
+      return 'This appears to be the same file. Please upload an updated version.'
+    }
+    return ''
+  }
+
+  const submit = () => {
+    const nextErrors = {}
+    const fileError = validateFile(file)
+    if (fileError) nextErrors.file = fileError
+
+    const cleanChangelog = changelog.trim()
+    if (!cleanChangelog || cleanChangelog.length < 10 || cleanChangelog.length > 300) {
+      nextErrors.changelog = 'Changelog must be between 10 and 300 characters'
+    }
+
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length > 0) return
+
+    onSubmit({ file, changelog: cleanChangelog })
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0, y: -4 }}
+      animate={{ opacity: 1, height: 'auto', y: 0 }}
+      exit={{ opacity: 0, height: 0, y: -4 }}
+      className="mt-4 p-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 space-y-3"
+    >
+      <div>
+        <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">File *</label>
+        <input
+          type="file"
+          accept={ACCEPTED_EXTENSIONS.join(',')}
+          onChange={(e) => {
+            const selected = e.target.files?.[0] || null
+            setFile(selected)
+            setErrors((prev) => ({ ...prev, file: validateFile(selected) }))
+          }}
+          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+        />
+        {file && !errors.file && (
+          <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+            {file.name} ({formatFileSize(file.size)})
+          </p>
+        )}
+        {errors.file && <p className="text-sm text-red-600 dark:text-red-400 mt-1">{errors.file}</p>}
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">Changelog *</label>
+        <textarea
+          rows={3}
+          value={changelog}
+          onChange={(e) => {
+            setChangelog(e.target.value.slice(0, 300))
+            setErrors((prev) => ({ ...prev, changelog: '' }))
+          }}
+          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm resize-none"
+        />
+        <div className="flex justify-between mt-1">
+          <span className="text-sm text-red-600 dark:text-red-400">{errors.changelog || ''}</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">{changelog.length}/300</span>
+        </div>
+      </div>
+
+      <div className="flex gap-2">
+        <Button size="sm" onClick={submit}>Upload Version</Button>
+        <Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button>
+      </div>
+    </motion.div>
+  )
+}
 
 export function MaterialDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { isAdmin, isTutor, isRep, user } = useAuth()
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+  const { currentUser } = useAuth()
 
-  // Get material from localStorage first, then mock materials
-  const getMaterial = () => {
-    if (!id) return null
-    
+  const [material, setMaterial] = useState(null)
+  const [source, setSource] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [showReportForm, setShowReportForm] = useState(false)
+  const [showVersionForm, setShowVersionForm] = useState(false)
+  const [hasReported, setHasReported] = useState(false)
+  const [downloadCount, setDownloadCount] = useState(0)
+
+  useEffect(() => {
+    const resolved = getMaterialById(id, { includeHidden: true })
+    setMaterial(resolved)
+    setSource(getUploadedMaterials().some((item) => item?.id?.toString() === id?.toString()) ? 'uploaded' : 'mock')
+    setIsLoading(false)
+    let count = Number(resolved?.downloadCount) || 0
     try {
-      // Try uploaded materials from localStorage
-      const uploadedMaterials = JSON.parse(localStorage.getItem('uploadedMaterials') || '[]')
-      const uploaded = uploadedMaterials.find(m => m.id === id)
-      if (uploaded) return uploaded
-    } catch (e) {
-      console.error('Error reading uploaded materials:', e)
+      const map = JSON.parse(localStorage.getItem('materialDownloadCounts') || '{}')
+      if (map && typeof map === 'object' && map[resolved?.id] >= 0) {
+        count = Number(map[resolved.id]) || 0
+      }
+    } catch {
+      // ignore parse error
+    }
+    setDownloadCount(count)
+
+    try {
+      const reportedList = getReports()
+      setHasReported(reportedList.some((report) => report.materialId?.toString() === resolved?.id?.toString()))
+    } catch {
+      setHasReported(false)
+    }
+  }, [id])
+
+  const normalized = useMemo(() => {
+    if (!material) return null
+
+    const convertedVersions = Array.isArray(material.versions)
+      ? material.versions
+      : [
+          {
+            versionNumber: material.version || 1,
+            fileName: material.fileName || material.fileUrl || '-',
+            fileSize: material.fileSize || '-',
+            changelog: 'Initial upload',
+            uploadedBy: uploaderName(material.uploadedBy),
+            uploadDate: formatDateFromMaterial(material),
+          },
+        ]
+
+    return {
+      ...material,
+      id: material.id,
+      title: material.title || 'Untitled Material',
+      module: material.module || 'Unknown Module',
+      year: normalizeYear(material.year),
+      topic: material.topic || '-',
+      contentType: normalizeType(material.contentType),
+      status: normalizeStatus(material.status),
+      fileName: material.fileName || '-',
+      fileSize: material.fileSize || '-',
+      uploadDate: formatDateFromMaterial(material),
+      uploadedByName: uploaderName(material.uploadedBy),
+      uploaderRole: uploaderRole(material),
+      uploaderAvatar: typeof material.uploadedBy === 'object' ? material.uploadedBy.avatar : undefined,
+      version: material.version || material.currentVersion || 1,
+      versions: convertedVersions,
+      downloadCount,
+    }
+  }, [material, downloadCount])
+
+  const relatedMaterials = useMemo(() => {
+    if (!material?.module) return []
+
+    return getCombinedMaterials()
+      .filter((item) => item && item.id?.toString() !== material.id?.toString() && item.module === material.module)
+      .slice(0, 3)
+  }, [material])
+
+  const isUploader =
+    !!currentUser &&
+    !!normalized &&
+    (currentUser.fullName || currentUser.name || '') === normalized.uploadedByName
+
+  const canDownload = !!normalized && canDownloadVerifiedMaterial(normalized, currentUser)
+  const pendingVerification = !!normalized && normalized.status !== 'Verified'
+
+  const handleDownload = () => {
+    if (!canDownload) {
+      showToast('This material is not yet verified for download', 'error')
+      return
     }
 
-    // Fall back to mock materials
-    const mockMaterial = mockMaterials.find((m) => m.id === id)
-    return mockMaterial || null
+    const content = buildMaterialPlaceholderContent(normalized)
+    const fallbackName = `${normalized?.title || 'material'}.txt`
+    const fileName = normalized?.fileName && normalized.fileName !== '-' ? normalized.fileName : fallbackName
+    triggerTextDownload(content, fileName)
+
+    const nextCount = incrementMaterialDownloadCount(normalized.id)
+    setDownloadCount(nextCount)
+
+    try {
+      const uploaded = getUploadedMaterials()
+      const updated = uploaded.map((item) => {
+        if (item.id?.toString() !== normalized.id?.toString()) return item
+        return { ...item, downloadCount: nextCount }
+      })
+      setUploadedMaterials(updated)
+    } catch {
+      // ignore persistence errors for non-uploaded mocks
+    }
+
+    try {
+      const parsed = JSON.parse(localStorage.getItem('materialDownloadCounts') || '{}')
+      const map = parsed && typeof parsed === 'object' ? parsed : {}
+      map[normalized.id] = nextCount
+      localStorage.setItem('materialDownloadCounts', JSON.stringify(map))
+    } catch {
+      // ignore parse/write errors
+    }
+
+    try {
+      const parsed = JSON.parse(localStorage.getItem('materialDownloadUsers') || '{}')
+      const map = parsed && typeof parsed === 'object' ? parsed : {}
+      const users = Array.isArray(map[normalized.id]) ? map[normalized.id] : []
+      if (currentUser?.id && !users.some((item) => item?.toString() === currentUser.id?.toString())) {
+        map[normalized.id] = [...users, currentUser.id]
+        localStorage.setItem('materialDownloadUsers', JSON.stringify(map))
+      }
+    } catch {
+      // ignore
+    }
+
+    showToast(`Downloading ${fileName}...`, 'info')
   }
 
-  const material = getMaterial()
-  
-  if (!material) {
+  const submitReport = ({ reason, comment }) => {
+    try {
+      addReport({
+        materialId: normalized.id,
+        materialTitle: normalized.title,
+        reason,
+        comment,
+        reportedBy: currentUser?.fullName || currentUser?.name || 'Unknown User',
+        reportedById: currentUser?.id || null,
+      })
+      addAdminNotification({
+        type: 'Report',
+        message: `New report submitted for "${normalized.title}".`,
+      })
+      setHasReported(true)
+      setShowReportForm(false)
+      showToast('Report submitted. Our team will review this.', 'success')
+    } catch {
+      showToast('Unable to submit report right now.', 'error')
+    }
+  }
+
+  const uploadNewVersion = ({ file, changelog }) => {
+    try {
+      const uploaded = getUploadedMaterials()
+      const targetIndex = uploaded.findIndex((item) => item.id?.toString() === normalized.id?.toString())
+
+      if (targetIndex < 0) {
+        showToast('Version upload is available only for user uploaded materials.', 'error')
+        return
+      }
+
+      const target = uploaded[targetIndex]
+      const nextVersion = (target.version || 1) + 1
+      const nextEntry = {
+        versionNumber: nextVersion,
+        fileName: file.name,
+        fileSize: formatFileSize(file.size),
+        changelog,
+        uploadedBy: currentUser?.fullName || currentUser?.name || 'Unknown User',
+        uploadDate: new Date().toLocaleDateString('en-GB'),
+      }
+
+      const existingVersions = Array.isArray(target.versions) ? target.versions : []
+      const updatedMaterial = {
+        ...target,
+        version: nextVersion,
+        fileName: file.name,
+        fileSize: formatFileSize(file.size),
+        versions: [nextEntry, ...existingVersions],
+      }
+
+      const updatedList = [...uploaded]
+      updatedList[targetIndex] = updatedMaterial
+      setUploadedMaterials(updatedList)
+
+      const subscriberIds = (() => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem('materialDownloadUsers') || '{}')
+          const map = parsed && typeof parsed === 'object' ? parsed : {}
+          return Array.isArray(map[normalized.id]) ? map[normalized.id] : []
+        } catch {
+          return []
+        }
+      })()
+      addNotificationToUsers(
+        subscriberIds,
+        'Material Updated',
+        `'${normalized.title}' has been updated to Version ${nextVersion}. Check out what's new.`,
+        'new_version',
+        `/library/${normalized.id}`,
+      )
+
+      setMaterial(updatedMaterial)
+      setShowVersionForm(false)
+      showToast('New version uploaded successfully!', 'success')
+    } catch {
+      showToast('Failed to upload new version.', 'error')
+    }
+  }
+
+  if (isLoading) {
+    return <div className="h-52 flex items-center justify-center text-gray-500">Loading...</div>
+  }
+
+  if (!normalized) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center space-y-4">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-            Material Not Found
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">
-            The material you're looking for doesn't exist or has been removed.
-          </p>
-          <Button onClick={() => navigate('/materials')}>
-            Back to Materials Library
-          </Button>
-        </div>
+      <div className="py-20 text-center">
+        <FileX className="h-14 w-14 text-gray-400 mx-auto" />
+        <h2 className="mt-4 text-2xl font-bold text-gray-900 dark:text-white">Material Not Found</h2>
+        <p className="mt-2 text-gray-600 dark:text-gray-400">This material may have been removed or the link is invalid.</p>
+        <Button className="mt-5" onClick={() => navigate('/library')}>Back to Library</Button>
       </div>
     )
   }
 
-  const versions = mockVersions.filter((v) => v.materialId === material.id)
-  const canVerify = isAdmin || isTutor || isRep
-
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      <Button
-        variant="ghost"
-        leftIcon={<ArrowLeft className="h-4 w-4" />}
-        onClick={() => navigate(-1)}
-      >
+    <div className="space-y-6">
+      <Button variant="ghost" leftIcon={<ArrowLeft className="h-4 w-4" />} onClick={() => navigate('/library')}>
         Back to Library
       </Button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Main Content */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-            {/* Header */}
-            <div className="p-6 border-b border-gray-200 dark:border-gray-700">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <StatusBadge status={material.status} />
-                    <span className="text-sm text-gray-500">
-                      {material.module}
-                    </span>
-                  </div>
-                  <h1 className="text-2xl font-bold text-gray-900 dark:text-white font-display">
-                    {material.title}
-                  </h1>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<Share2 className="h-4 w-4" />}
-                  >
-                    Share
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-red-600 hover:bg-red-50"
-                    onClick={() => setIsReportModalOpen(true)}
-                  >
-                    <Flag className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </div>
+      <nav className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
+        <button className="hover:text-primary-600" onClick={() => navigate('/library')}>Library</button>
+        <span>{'>'}</span>
+        <span>{normalized.module}</span>
+        <span>{'>'}</span>
+        <span className="font-medium text-gray-900 dark:text-white truncate">{normalized.title}</span>
+      </nav>
 
-            {/* Preview Area */}
-            <div className="aspect-video bg-gray-100 dark:bg-gray-900 flex flex-col items-center justify-center border-b border-gray-200 dark:border-gray-700">
-              <FileText className="h-16 w-16 text-gray-400 mb-4" />
-              <p className="text-gray-500 mb-4">
-                Preview not available for this file type
-              </p>
-              <Button leftIcon={<Download className="h-4 w-4" />}>
-                Download File ({material.fileSize})
-              </Button>
-            </div>
-
-            {/* Description & Tags */}
-            <div className="p-6 space-y-6">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
-                  Description
-                </h3>
-                <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-                  {material.description}
-                </p>
-              </div>
-
-              <div>
-                <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-3">
-                  Tags
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {material.tags.map((tag) => (
-                    <Badge key={tag} variant="default">
-                      #{tag}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Rating Section */}
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Ratings & Reviews
-            </h3>
-            <div className="flex items-center gap-4 mb-6">
-              <div className="text-4xl font-bold text-gray-900 dark:text-white">
-                {material.rating}
-              </div>
-              <div className="flex flex-col">
-                <div className="flex text-yellow-400">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <Star
-                      key={star}
-                      className={`h-5 w-5 ${star <= Math.round(material.rating) ? 'fill-current' : 'text-gray-300 dark:text-gray-600'}`}
-                    />
-                  ))}
-                </div>
-                <span className="text-sm text-gray-500">
-                  {material.ratingCount} ratings
-                </span>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <span className="text-sm text-gray-500">Rate this material:</span>
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    className="text-gray-300 hover:text-yellow-400 transition-colors"
-                  >
-                    <Star className="h-5 w-5" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+      <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <ContentTypeBadge type={normalized.contentType} />
+          <StatusBadge status={normalized.status} />
+          <Badge variant="primary">Version {normalized.version}</Badge>
         </div>
+        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">{normalized.title}</h1>
+      </div>
 
-        {/* Sidebar */}
-        <div className="space-y-6">
-          {/* Uploader Info */}
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wider mb-4">
-              Uploaded By
-            </h3>
-            <div className="flex items-center gap-3 mb-4">
-              <Avatar
-                name={material.uploadedBy.name}
-                src={material.uploadedBy.avatar}
-                size="md"
-              />
-              <div>
-                <p className="font-medium text-gray-900 dark:text-white">
-                  {material.uploadedBy.name}
-                </p>
-                <div className="flex items-center gap-1 text-xs text-green-600">
-                  <ShieldCheck className="h-3 w-3" />
-                  <span>Trust Score: {material.uploadedBy.trustScore}</span>
-                </div>
-              </div>
-            </div>
-            <Button variant="secondary" className="w-full" size="sm">
-              View Profile
-            </Button>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+            <Info icon={BookOpen} label="Module" value={normalized.module} />
+            <Info icon={Calendar} label="Year" value={normalized.year} />
+            <Info icon={Tag} label="Topic" value={normalized.topic} />
+            <Info icon={Layers} label="Content Type" value={normalized.contentType} />
+            <Info icon={FileText} label="File Name" value={normalized.fileName} />
+            <Info icon={Clock} label="File Size" value={normalized.fileSize} />
+            <Info icon={Calendar} label="Upload Date" value={normalized.uploadDate} />
           </div>
 
-          {/* Verification Actions (Admin/Tutor/Rep only) */}
-          {canVerify && material.status === 'pending' && (
-            <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl border border-blue-100 dark:border-blue-800 p-6">
-              <h3 className="text-lg font-semibold text-blue-900 dark:text-blue-100 mb-2">
-                Verification Required
-              </h3>
-              <p className="text-sm text-blue-700 dark:text-blue-300 mb-4">
-                This material is pending verification. Please review the
-                content.
+          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+            <h3 className="font-semibold text-gray-900 dark:text-white mb-2">Description</h3>
+            <p className="text-gray-600 dark:text-gray-400">{normalized.description || '-'}</p>
+          </div>
+
+          {pendingVerification && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-4">
+              <p className="text-sm text-amber-700 dark:text-amber-300">
+                ⏳ This material is pending verification and cannot be downloaded yet.
               </p>
-              <div className="grid grid-cols-2 gap-3">
-                <Button variant="success" size="sm">
-                  Verify
-                </Button>
-                <Button variant="danger" size="sm">
-                  Reject
-                </Button>
-              </div>
             </div>
           )}
 
-          {/* Version History */}
           <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-6">
+            <div className="flex flex-wrap gap-3">
+              <Button
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={handleDownload}
+                disabled={!canDownload}
+                title={!canDownload ? 'This material must be verified before downloading' : 'Download material'}
+                className={!canDownload ? 'bg-gray-300 text-gray-600 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-400' : ''}
+              >
+                DOWNLOAD
+              </Button>
+              <Button
+                variant="secondary"
+                leftIcon={<Flag className="h-4 w-4" />}
+                disabled={hasReported}
+                onClick={() => setShowReportForm((prev) => !prev)}
+              >
+                REPORT
+              </Button>
+              {isUploader && (
+                <Button
+                  variant="ghost"
+                  leftIcon={<Upload className="h-4 w-4" />}
+                  onClick={() => setShowVersionForm((prev) => !prev)}
+                >
+                  UPLOAD NEW VERSION
+                </Button>
+              )}
+            </div>
+
+            {hasReported && <p className="text-sm text-amber-600 dark:text-amber-400 mt-3">You have already reported this material</p>}
+
+            <AnimatePresence>
+              {showReportForm && !hasReported && (
+                <ReportForm onSubmit={submitReport} onCancel={() => setShowReportForm(false)} />
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {showVersionForm && isUploader && (
+                <VersionUploadForm
+                  currentFileName={normalized.fileName}
+                  onSubmit={uploadNewVersion}
+                  onCancel={() => setShowVersionForm(false)}
+                />
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+            <h3 className="font-semibold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+              <History className="h-5 w-5" />
               Version History
             </h3>
             <VersionTimeline
-              versions={
-                versions.length > 0
-                  ? versions
-                  : [
-                      {
-                        id: 'v1',
-                        materialId: material.id,
-                        version: 1,
-                        uploadedAt: material.uploadedAt,
-                        uploadedBy: material.uploadedBy,
-                        changelog: 'Initial upload',
-                        fileUrl: material.fileUrl,
-                        fileSize: material.fileSize,
-                      },
-                    ]
-              }
-              currentVersion={material.currentVersion}
-              materialId={material.id}
+              versions={normalized.versions}
+              currentVersion={normalized.version}
+              onDownloadVersion={(version) => {
+                showToast(`Downloading version ${version.versionNumber || 1}...`, 'info')
+              }}
             />
           </div>
-        </div>
-      </div>
 
-      <ReportModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        materialId={material.id}
-        materialTitle={material.title}
-      />
+          {relatedMaterials.length > 0 && (
+            <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6">
+              <h3 className="font-semibold text-gray-900 dark:text-white mb-4">More from {normalized.module}</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {relatedMaterials.map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => navigate(`/library/${item.id}`)}
+                    className="p-3 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/40 cursor-pointer"
+                  >
+                    <p className="font-medium text-gray-900 dark:text-white line-clamp-2">{item.title}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{normalizeType(item.contentType)}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <aside className="space-y-4">
+          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Uploaded By</h4>
+            <div className="mt-3 flex items-center gap-3">
+              <Avatar name={normalized.uploadedByName} src={normalized.uploaderAvatar} size="md" />
+              <div>
+                <p className="font-medium text-gray-900 dark:text-white">{normalized.uploadedByName}</p>
+                <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 capitalize">{normalized.uploaderRole}</span>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Uploaded on {normalized.uploadDate}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+            <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">Stats</h4>
+            <p className="mt-3 text-2xl font-bold text-gray-900 dark:text-white">{normalized.downloadCount}</p>
+            <p className="text-sm text-gray-600 dark:text-gray-400">Downloads</p>
+          </div>
+
+          {source === 'mock' && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              This item comes from mock data. Local updates apply to user-uploaded materials.
+            </p>
+          )}
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+function Info({ icon: Icon, label, value }) {
+  return (
+    <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4">
+      <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+        <Icon className="h-4 w-4" />
+        <span className="text-xs uppercase tracking-wide">{label}</span>
+      </div>
+      <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-white break-words">{value || '-'}</p>
     </div>
   )
 }
