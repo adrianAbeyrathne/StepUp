@@ -19,6 +19,10 @@ const ReportSchema = new mongoose.Schema({
       message: '{VALUE} is not a valid report reason'
     }
   },
+  comments: {
+    type: String,
+    trim: true
+  },
   status: {
     type: String,
     enum: ['Pending', 'Reviewed', 'Resolved'],
@@ -29,10 +33,12 @@ const ReportSchema = new mongoose.Schema({
     enum: ['None', 'Approved', 'Hidden', 'Removed'],
     default: 'None'
   },
-  additionalInfo: {
-    type: String,
-    trim: true,
-    maxlength: [500, 'Additional information cannot exceed 500 characters']
+  reviewedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  reviewedAt: {
+    type: Date
   },
   createdAt: {
     type: Date,

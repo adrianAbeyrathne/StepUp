@@ -19,25 +19,50 @@ const ClassroomSchema = new mongoose.Schema({
   },
   privacy: {
     type: String,
+    required: [true, 'Please provide a privacy setting'],
     enum: {
       values: ['Private', 'Shared'],
       message: '{VALUE} is not a valid privacy setting'
-    },
-    default: 'Private'
+    }
   },
   tags: [{
-    type: String,
-    enum: ['Group Project', 'Revision', 'Peer Tutoring', 'Study Group']
+    type: String
   }],
   owner: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     required: true
   },
-  pinnedResources: [{
+  members: [{
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Material'
+    ref: 'User'
   }],
+  joinRequests: [{
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    requestedAt: {
+      type: Date,
+      default: Date.now
+    },
+    status: {
+      type: String,
+      enum: ['Pending', 'Approved', 'Rejected'],
+      default: 'Pending'
+    }
+  }],
+  pinnedResources: [{
+    type: String
+  }],
+  price: {
+    type: Number,
+    default: 0
+  },
+  isActive: {
+    type: Boolean,
+    default: true
+  },
   createdAt: {
     type: Date,
     default: Date.now
@@ -56,8 +81,7 @@ ClassroomSchema.pre('save', function(next) {
 
 // Indexes
 ClassroomSchema.index({ owner: 1 });
+ClassroomSchema.index({ members: 1 });
 ClassroomSchema.index({ privacy: 1 });
-ClassroomSchema.index({ module: 1 });
-ClassroomSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model('Classroom', ClassroomSchema);

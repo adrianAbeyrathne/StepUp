@@ -20,8 +20,18 @@ const ClassroomMaterialSchema = new mongoose.Schema({
   fileUrl: {
     type: String
   },
+  fileName: {
+    type: String
+  },
+  fileSize: {
+    type: String
+  },
   link: {
     type: String
+  },
+  downloadCount: {
+    type: Number,
+    default: 0
   },
   type: {
     type: String,

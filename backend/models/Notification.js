@@ -6,6 +6,10 @@ const NotificationSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  title: {
+    type: String,
+    required: [true, 'Please provide a title']
+  },
   message: {
     type: String,
     required: [true, 'Please provide a message'],
@@ -16,23 +20,38 @@ const NotificationSchema = new mongoose.Schema({
     required: [true, 'Please provide a notification type'],
     enum: {
       values: [
-        'VerificationUpdate',
-        'ClassroomInvite',
-        'MaterialUpdate',
-        'NewVersion',
-        'Report',
-        'JoinRequest'
+        'material',
+        'verified',
+        'rejected',
+        'new_version',
+        'classroom',
+        'session',
+        'join_request',
+        'join_approved',
+        'join_rejected',
+        'event_invite',
+        'report',
+        'system'
       ],
       message: '{VALUE} is not a valid notification type'
     }
+  },
+  link: {
+    type: String
   },
   isRead: {
     type: Boolean,
     default: false
   },
-  metadata: {
-    type: mongoose.Schema.Types.Mixed,
-    default: {}
+  readAt: {
+    type: Date
+  },
+  relatedId: {
+    type: mongoose.Schema.Types.ObjectId
+  },
+  relatedType: {
+    type: String,
+    enum: ['material', 'classroom', 'session', 'report']
   },
   createdAt: {
     type: Date,
@@ -40,8 +59,10 @@ const NotificationSchema = new mongoose.Schema({
   }
 });
 
-// Compound index for efficient queries
+// Indexes
+NotificationSchema.index({ userId: 1 });
+NotificationSchema.index({ isRead: 1 });
+NotificationSchema.index({ type: 1 });
 NotificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 });
-NotificationSchema.index({ userId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Notification', NotificationSchema);

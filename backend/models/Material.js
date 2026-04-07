@@ -37,15 +37,36 @@ const MaterialSchema = new mongoose.Schema({
     type: String,
     required: [true, 'File URL is required']
   },
+  fileName: {
+    type: String,
+    required: true
+  },
+  fileSize: {
+    type: String
+  },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     required: true
   },
+  uploaderRole: {
+    type: String,
+    enum: ['student', 'tutor', 'representative', 'admin']
+  },
   status: {
     type: String,
-    enum: ['Pending', 'Verified', 'Rejected', 'Under Review'],
-    default: 'Pending'
+    enum: ['Pending Verification', 'Verified', 'Rejected', 'Under Review', 'Flagged'],
+    default: 'Pending Verification'
+  },
+  verifiedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  verifiedAt: {
+    type: Date
+  },
+  rejectionReason: {
+    type: String
   },
   downloadCount: {
     type: Number,
@@ -80,7 +101,8 @@ MaterialSchema.pre('save', function(next) {
 // Indexes for faster queries
 MaterialSchema.index({ uploadedBy: 1 });
 MaterialSchema.index({ status: 1 });
-MaterialSchema.index({ module: 1, year: 1, contentType: 1 });
+MaterialSchema.index({ module: 1 });
+MaterialSchema.index({ isHidden: 1 });
 MaterialSchema.index({ createdAt: -1 });
 MaterialSchema.index({ downloadCount: -1 });
 

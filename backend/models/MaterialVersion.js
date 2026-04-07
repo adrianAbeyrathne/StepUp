@@ -15,8 +15,16 @@ const MaterialVersionSchema = new mongoose.Schema({
     type: String,
     required: [true, 'File URL is required']
   },
+  fileName: {
+    type: String,
+    required: true
+  },
+  fileSize: {
+    type: String
+  },
   changelog: {
     type: String,
+    required: [true, 'Changelog is required'],
     trim: true,
     maxlength: [500, 'Changelog cannot exceed 500 characters']
   },
