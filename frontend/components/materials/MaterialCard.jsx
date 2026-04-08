@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { BookOpen, Download } from 'lucide-react'
+import { BookOpen, Download, Star } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { StatusBadge } from './StatusBadge'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
 import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
+import { getMaterialFeedback } from '../../utils/contentWorkflow'
 import {
   buildMaterialPlaceholderContent,
   canDownloadVerifiedMaterial,
@@ -54,6 +55,16 @@ export function MaterialCard({ material, viewMode = 'grid' }) {
   useEffect(() => {
     setDisplayDownloadCount(Number(material?.downloadCount) || 0)
   }, [material?.id, material?.downloadCount])
+
+  const feedbackEntries = getMaterialFeedback(material?.id)
+  const baseAverage = Number(material?.rating) || 0
+  const baseCount = Number(material?.ratingCount) || 0
+  const localCount = feedbackEntries.length
+  const localSum = feedbackEntries.reduce((sum, entry) => sum + (Number(entry?.rating) || 0), 0)
+  const totalRatingCount = baseCount + localCount
+  const averageRating = totalRatingCount > 0
+    ? ((baseAverage * baseCount) + localSum) / totalRatingCount
+    : 0
 
   const onDownload = (event) => {
     event.stopPropagation()
@@ -123,6 +134,11 @@ export function MaterialCard({ material, viewMode = 'grid' }) {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <div className="flex items-center gap-0.5 text-xs text-gray-600 dark:text-gray-400" title={`${averageRating.toFixed(1)} (${totalRatingCount} ratings)`}>
+              <Star className={`h-3.5 w-3.5 ${totalRatingCount > 0 ? 'text-amber-500 fill-current' : 'text-gray-300 dark:text-gray-600'}`} />
+              <span>{totalRatingCount > 0 ? averageRating.toFixed(1) : '0.0'}</span>
+              <span>({totalRatingCount})</span>
+            </div>
             <div className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1">
               <Download className="h-3.5 w-3.5" />
               {displayDownloadCount}
@@ -173,6 +189,11 @@ export function MaterialCard({ material, viewMode = 'grid' }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0.5 text-xs text-gray-600 dark:text-gray-400" title={`${averageRating.toFixed(1)} (${totalRatingCount} ratings)`}>
+            <Star className={`h-3.5 w-3.5 ${totalRatingCount > 0 ? 'text-amber-500 fill-current' : 'text-gray-300 dark:text-gray-600'}`} />
+            <span>{totalRatingCount > 0 ? averageRating.toFixed(1) : '0.0'}</span>
+            <span>({totalRatingCount})</span>
+          </div>
           <div className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1">
             <Download className="h-3.5 w-3.5" />
             {displayDownloadCount}

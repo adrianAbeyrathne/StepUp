@@ -58,6 +58,16 @@ export function ClassroomCard({ classroom, onActionComplete }) {
   const currentUserId = currentUser?.id?.toString()
   const privacy = normalizePrivacy(classroom)
   const ownerName = getOwnerName(classroom)
+  const price = Math.max(0, Number(classroom?.price) || 0)
+  const isPaidClassroom = price > 0
+  const hasPaidAccess = (() => {
+    if (!isPaidClassroom) return true
+    const payments = readArray('classroomPayments')
+    return payments.some((entry) => (
+      entry?.classroomId?.toString() === classroom?.id?.toString() &&
+      entry?.userId?.toString() === currentUserId
+    ))
+  })()
 
   const storedMembers = getClassroomMembers(classroom.id, Array.isArray(classroom.members) ? classroom.members : [])
   const memberCount =
@@ -137,6 +147,11 @@ export function ClassroomCard({ classroom, onActionComplete }) {
   const handleInvitationResponse = (decision) => {
     if (!pendingInvitation) return
 
+    if (decision === 'accept' && isPaidClassroom && !hasPaidAccess) {
+      navigate(`/classrooms/${classroom.id}/payment?intent=accept-invitation&invitationId=${pendingInvitation.id}`)
+      return
+    }
+
     const result = respondToInvitation({
       classroom,
       user: currentUser,
@@ -156,6 +171,15 @@ export function ClassroomCard({ classroom, onActionComplete }) {
     }
 
     if (typeof onActionComplete === 'function') onActionComplete()
+  }
+
+  const handleEnterClassroom = () => {
+    if (isPaidClassroom && !hasPaidAccess) {
+      navigate(`/classrooms/${classroom.id}/payment`)
+      return
+    }
+
+    navigate(`/classrooms/${classroom.id}`)
   }
 
   const tags = getTags(classroom)
@@ -192,9 +216,14 @@ export function ClassroomCard({ classroom, onActionComplete }) {
           <Avatar name={ownerName} size="sm" />
           <span className="text-sm font-medium text-gray-900 dark:text-white truncate">{ownerName}</span>
         </div>
-        <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400">
-          <Users className="h-4 w-4" />
-          {memberCount}
+        <div className="text-right">
+          <div className="flex items-center justify-end gap-1 text-sm text-gray-500 dark:text-gray-400">
+            <Users className="h-4 w-4" />
+            {memberCount}
+          </div>
+          <div className="text-xs font-semibold text-gray-700 dark:text-gray-300 mt-0.5">
+            {price === 0 ? 'Free' : `LKR ${price}`}
+          </div>
         </div>
       </div>
 
@@ -202,14 +231,14 @@ export function ClassroomCard({ classroom, onActionComplete }) {
         {isOwner ? (
           <>
             <Badge variant="warning" className="inline-flex items-center gap-1"><Crown className="h-3 w-3" />Owner</Badge>
-            <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
+            <Button className="w-full" onClick={handleEnterClassroom} rightIcon={<ArrowRight className="h-4 w-4" />}>
               Enter Classroom
             </Button>
           </>
         ) : isMember ? (
           <>
             <Badge variant="success">Member</Badge>
-            <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
+            <Button className="w-full" onClick={handleEnterClassroom} rightIcon={<ArrowRight className="h-4 w-4" />}>
               Enter Classroom
             </Button>
           </>
@@ -226,9 +255,15 @@ export function ClassroomCard({ classroom, onActionComplete }) {
             </div>
           </>
         ) : privacy === 'shared' ? (
-          <Button className="w-full" variant="secondary" onClick={handleJoinRequest} disabled={alreadyRequested}>
-            {alreadyRequested ? 'Request Sent' : 'Request to Join'}
-          </Button>
+          isPaidClassroom ? (
+            <Button className="w-full" onClick={handleEnterClassroom} rightIcon={<ArrowRight className="h-4 w-4" />}>
+              Enter Classroom
+            </Button>
+          ) : (
+            <Button className="w-full" variant="secondary" onClick={handleJoinRequest} disabled={alreadyRequested}>
+              {alreadyRequested ? 'Request Sent' : 'Request to Join'}
+            </Button>
+          )
         ) : (
           <div className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
             <Lock className="h-4 w-4" />
@@ -236,6 +271,7 @@ export function ClassroomCard({ classroom, onActionComplete }) {
           </div>
         )}
       </div>
+
     </motion.div>
   )
 }

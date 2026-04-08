@@ -12,7 +12,10 @@ import {
   Flag,
   History,
   Layers,
+  Pencil,
+  Star,
   Tag,
+  Trash2,
   Upload,
   Video,
 } from 'lucide-react'
@@ -38,7 +41,15 @@ import {
   getUploadedMaterials,
   setUploadedMaterials,
   addReport,
+  addMaterialRating,
+  addMaterialComment,
+  updateMaterialComment,
+  deleteMaterialComment,
+  getMaterialFeedback,
+  getMaterialComments,
+  getRegisteredUsers,
 } from '../utils/contentWorkflow'
+import { mockMaterials } from '../data/mockData'
 
 const ACCEPTED_EXTENSIONS = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.mp4', '.png', '.jpg', '.jpeg']
 const MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -93,6 +104,17 @@ function uploaderRole(material) {
   if (material.uploaderRole) return material.uploaderRole
   if (typeof material.uploadedBy === 'object' && material.uploadedBy.role) return material.uploadedBy.role
   return 'student'
+}
+
+function getMockMaterialById(id) {
+  if (!Array.isArray(mockMaterials)) return null
+  return mockMaterials.find((item) => item?.id?.toString() === id?.toString()) || null
+}
+
+function getLibraryMaterialPool() {
+  const uploaded = getCombinedMaterials({ includeHidden: true, includeRemoved: true })
+  const mock = Array.isArray(mockMaterials) ? mockMaterials : []
+  return [...uploaded, ...mock]
 }
 
 function ContentTypeBadge({ type }) {
@@ -300,11 +322,22 @@ export function MaterialDetail() {
   const [showVersionForm, setShowVersionForm] = useState(false)
   const [hasReported, setHasReported] = useState(false)
   const [downloadCount, setDownloadCount] = useState(0)
+  const [ratingEntries, setRatingEntries] = useState([])
+  const [commentEntries, setCommentEntries] = useState([])
+  const [selectedRating, setSelectedRating] = useState(0)
+  const [feedbackComment, setFeedbackComment] = useState('')
+  const [ratingError, setRatingError] = useState('')
+  const [commentError, setCommentError] = useState('')
+  const [editingCommentId, setEditingCommentId] = useState('')
+  const [editingCommentText, setEditingCommentText] = useState('')
+  const [editCommentError, setEditCommentError] = useState('')
 
   useEffect(() => {
-    const resolved = getMaterialById(id, { includeHidden: true })
+    const uploadedResolved = getMaterialById(id, { includeHidden: true })
+    const mockResolved = getMockMaterialById(id)
+    const resolved = uploadedResolved || mockResolved
     setMaterial(resolved)
-    setSource(getUploadedMaterials().some((item) => item?.id?.toString() === id?.toString()) ? 'uploaded' : 'mock')
+    setSource(uploadedResolved ? 'uploaded' : (mockResolved ? 'mock' : null))
     setIsLoading(false)
     let count = Number(resolved?.downloadCount) || 0
     try {
@@ -322,6 +355,14 @@ export function MaterialDetail() {
       setHasReported(reportedList.some((report) => report.materialId?.toString() === resolved?.id?.toString()))
     } catch {
       setHasReported(false)
+    }
+
+    try {
+      setRatingEntries(getMaterialFeedback(resolved?.id))
+      setCommentEntries(getMaterialComments(resolved?.id))
+    } catch {
+      setRatingEntries([])
+      setCommentEntries([])
     }
   }, [id])
 
@@ -365,7 +406,7 @@ export function MaterialDetail() {
   const relatedMaterials = useMemo(() => {
     if (!material?.module) return []
 
-    return getCombinedMaterials()
+    return getLibraryMaterialPool()
       .filter((item) => item && item.id?.toString() !== material.id?.toString() && item.module === material.module)
       .slice(0, 3)
   }, [material])
@@ -377,6 +418,217 @@ export function MaterialDetail() {
 
   const canDownload = !!normalized && canDownloadVerifiedMaterial(normalized, currentUser)
   const pendingVerification = !!normalized && normalized.status !== 'Verified'
+  const currentUserId = currentUser?.id?.toString()
+  const userHasVoted = ratingEntries.some((entry) => entry?.userId?.toString() === currentUserId)
+  const commentWordCount = feedbackComment.trim() ? feedbackComment.trim().split(/\s+/).filter(Boolean).length : 0
+
+  const todayCommentCount = useMemo(() => {
+    if (!currentUserId) return 0
+    const today = new Date().toDateString()
+    return commentEntries.filter((entry) => (
+      entry?.userId?.toString() === currentUserId && new Date(entry?.createdAt).toDateString() === today
+    )).length
+  }, [commentEntries, currentUserId])
+
+  const remainingCommentsToday = Math.max(0, 3 - todayCommentCount)
+  const hasReachedCommentLimit = remainingCommentsToday <= 0
+
+  const uploaderTrustScore = useMemo(() => {
+    if (!normalized) return 0
+
+    const uploaderId = material?.uploadedBy?.id?.toString() || material?.uploaderId?.toString() || ''
+    const uploaderDisplayName = uploaderName(material?.uploadedBy)
+
+    const pool = getLibraryMaterialPool()
+    const uploaderMaterials = pool.filter((item) => {
+      const itemUploaderId = item?.uploadedBy?.id?.toString() || item?.uploaderId?.toString() || ''
+      if (uploaderId && itemUploaderId) return itemUploaderId === uploaderId
+      return uploaderName(item?.uploadedBy) === uploaderDisplayName
+    })
+
+    if (uploaderMaterials.length === 0) {
+      return typeof material?.uploadedBy?.trustScore === 'number' ? material.uploadedBy.trustScore : 0
+    }
+
+    const averageFromVotes = uploaderMaterials.reduce((sum, item) => {
+      const localRatings = getMaterialFeedback(item?.id)
+      const localCount = localRatings.length
+      const localSum = localRatings.reduce((inner, ratingItem) => inner + (Number(ratingItem?.rating) || 0), 0)
+      const baseAverage = Number(item?.rating) || 0
+      const baseCount = Number(item?.ratingCount) || 0
+      const totalCount = baseCount + localCount
+      if (totalCount <= 0) return sum
+      return sum + ((baseAverage * baseCount) + localSum) / totalCount
+    }, 0) / uploaderMaterials.length
+
+    const computedScore = Math.round((Math.max(0, Math.min(5, averageFromVotes)) / 5) * 100)
+
+    const registeredMatch = getRegisteredUsers().find((user) => {
+      if (!user) return false
+      if (uploaderId && user?.id?.toString() === uploaderId) return true
+      return (user.fullName || user.name || '') === uploaderDisplayName
+    })
+
+    const storedTrust = typeof registeredMatch?.trustScore === 'number'
+      ? registeredMatch.trustScore
+      : (typeof material?.uploadedBy?.trustScore === 'number' ? material.uploadedBy.trustScore : null)
+
+    return storedTrust == null ? computedScore : Math.round((storedTrust + computedScore) / 2)
+  }, [material, normalized, ratingEntries])
+
+  const ratingSummary = useMemo(() => {
+    const baseAverage = Number(normalized?.rating) || 0
+    const baseCount = Number(normalized?.ratingCount) || 0
+    const newCount = ratingEntries.length
+    const newSum = ratingEntries.reduce((sum, entry) => sum + (Number(entry?.rating) || 0), 0)
+    const totalCount = baseCount + newCount
+
+    if (totalCount <= 0) {
+      return { average: 0, count: 0 }
+    }
+
+    const weightedAverage = ((baseAverage * baseCount) + newSum) / totalCount
+    return {
+      average: weightedAverage,
+      count: totalCount,
+    }
+  }, [normalized?.rating, normalized?.ratingCount, ratingEntries])
+
+  const handleSubmitRating = () => {
+    if (!currentUser?.id) {
+      setRatingError('Please log in to submit a rating')
+      return
+    }
+
+    if (userHasVoted) {
+      setRatingError('You have already voted for this material')
+      return
+    }
+
+    if (!Number.isInteger(selectedRating) || selectedRating < 1 || selectedRating > 5) {
+      setRatingError('Please select a star rating from 1 to 5')
+      return
+    }
+
+    try {
+      addMaterialRating({
+        materialId: normalized.id,
+        userId: currentUser.id,
+        userName: currentUser.fullName || currentUser.name || 'Unknown User',
+        rating: selectedRating,
+      })
+      setRatingEntries(getMaterialFeedback(normalized.id))
+      setSelectedRating(0)
+      setRatingError('')
+      showToast('Your rating has been submitted!', 'success')
+    } catch (error) {
+      setRatingError(error?.message || 'Unable to submit rating right now')
+    }
+  }
+
+  const handleSubmitComment = () => {
+    if (!currentUser?.id) {
+      setCommentError('Please log in to submit a comment')
+      return
+    }
+
+    const trimmedComment = feedbackComment.trim()
+    if (!trimmedComment) {
+      setCommentError('Please enter a comment before submitting')
+      return
+    }
+
+    if (commentWordCount > 50) {
+      setCommentError('Feedback comment cannot exceed 50 words')
+      return
+    }
+
+    if (hasReachedCommentLimit) {
+      setCommentError('You can add only 3 comments per day for this material')
+      return
+    }
+
+    try {
+      addMaterialComment({
+        materialId: normalized.id,
+        userId: currentUser.id,
+        userName: currentUser.fullName || currentUser.name || 'Unknown User',
+        comment: trimmedComment,
+      })
+      setCommentEntries(getMaterialComments(normalized.id))
+      setFeedbackComment('')
+      setCommentError('')
+      showToast('Your comment has been submitted!', 'success')
+    } catch (error) {
+      setCommentError(error?.message || 'Unable to submit comment right now')
+    }
+  }
+
+  const startEditingComment = (entry) => {
+    setEditingCommentId(entry?.id?.toString() || '')
+    setEditingCommentText(String(entry?.comment || ''))
+    setEditCommentError('')
+  }
+
+  const cancelEditingComment = () => {
+    setEditingCommentId('')
+    setEditingCommentText('')
+    setEditCommentError('')
+  }
+
+  const handleSaveEditedComment = (entry) => {
+    if (!currentUser?.id) {
+      setEditCommentError('Please log in to edit your comment')
+      return
+    }
+
+    const cleaned = editingCommentText.trim()
+    const words = cleaned ? cleaned.split(/\s+/).filter(Boolean).length : 0
+    if (!cleaned) {
+      setEditCommentError('Comment is required')
+      return
+    }
+    if (words > 50) {
+      setEditCommentError('Comment cannot exceed 50 words')
+      return
+    }
+
+    try {
+      updateMaterialComment({
+        materialId: normalized.id,
+        commentId: entry.id,
+        userId: currentUser.id,
+        comment: cleaned,
+      })
+      setCommentEntries(getMaterialComments(normalized.id))
+      cancelEditingComment()
+      showToast('Comment updated successfully!', 'success')
+    } catch (error) {
+      setEditCommentError(error?.message || 'Unable to update comment right now')
+    }
+  }
+
+  const handleDeleteComment = (entry) => {
+    if (!currentUser?.id) {
+      showToast('Please log in to delete your comment', 'error')
+      return
+    }
+
+    try {
+      deleteMaterialComment({
+        materialId: normalized.id,
+        commentId: entry.id,
+        userId: currentUser.id,
+      })
+      setCommentEntries(getMaterialComments(normalized.id))
+      if (editingCommentId === entry?.id?.toString()) {
+        cancelEditingComment()
+      }
+      showToast('Comment deleted successfully!', 'success')
+    } catch (error) {
+      showToast(error?.message || 'Unable to delete comment right now', 'error')
+    }
+  }
 
   const handleDownload = () => {
     if (!canDownload) {
@@ -563,6 +815,141 @@ export function MaterialDetail() {
             <p className="text-gray-600 dark:text-gray-400">{normalized.description || '-'}</p>
           </div>
 
+          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h3 className="font-semibold text-gray-900 dark:text-white">Rating & Feedback</h3>
+              <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <div className="flex items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <Star
+                      key={value}
+                      className={`h-4 w-4 ${value <= Math.round(ratingSummary.average) ? 'text-amber-500 fill-current' : 'text-gray-300 dark:text-gray-600'}`}
+                    />
+                  ))}
+                </div>
+                <span>{ratingSummary.average.toFixed(1)} ({ratingSummary.count} ratings)</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+              <p className="text-sm text-gray-700 dark:text-gray-300">Rate this material (one vote per user):</p>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      if (userHasVoted) return
+                      setSelectedRating(value)
+                      setRatingError('')
+                    }}
+                    className={`p-1 ${userHasVoted ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                    disabled={userHasVoted}
+                    title={`${value} star${value > 1 ? 's' : ''}`}
+                  >
+                    <Star
+                      className={`h-6 w-6 ${(value <= selectedRating || (userHasVoted && value <= (ratingEntries.find((entry) => entry?.userId?.toString() === currentUserId)?.rating || 0))) ? 'text-amber-500 fill-current' : 'text-gray-300 dark:text-gray-600'}`}
+                    />
+                  </button>
+                ))}
+              </div>
+
+              {ratingError && <p className="text-sm text-red-600 dark:text-red-400">{ratingError}</p>}
+              {userHasVoted && <p className="text-sm text-emerald-600 dark:text-emerald-400">You have already voted for this material.</p>}
+
+              <Button size="sm" onClick={handleSubmitRating} disabled={userHasVoted}>
+                Submit Rating
+              </Button>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+              <p className="text-sm text-gray-700 dark:text-gray-300">Add a comment:</p>
+              <div>
+                <label className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
+                  Comment
+                </label>
+                <textarea
+                  rows={3}
+                  value={feedbackComment}
+                  onChange={(e) => {
+                    setFeedbackComment(e.target.value)
+                    setCommentError('')
+                  }}
+                  disabled={hasReachedCommentLimit}
+                  className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm resize-none disabled:bg-gray-100 disabled:dark:bg-gray-700"
+                  placeholder="Share useful feedback about this material"
+                />
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {commentWordCount}/50 words
+                </p>
+              </div>
+
+              {commentError && <p className="text-sm text-red-600 dark:text-red-400">{commentError}</p>}
+              {hasReachedCommentLimit && <p className="text-sm text-amber-600 dark:text-amber-400">Daily comment limit reached for this material.</p>}
+
+              <Button size="sm" onClick={handleSubmitComment} disabled={hasReachedCommentLimit}>
+                Submit Comment
+              </Button>
+            </div>
+
+            <div>
+              <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Recent Comments</h4>
+              {commentEntries.length === 0 ? (
+                <p className="text-sm text-gray-500 dark:text-gray-400">No comments submitted yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {commentEntries.slice(0, 5).map((entry) => (
+                    <div key={entry.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-medium text-gray-900 dark:text-white">{entry.userName || 'Unknown User'}</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{new Date(entry.createdAt).toLocaleString()}</p>
+                      </div>
+
+                      {editingCommentId === entry?.id?.toString() ? (
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            rows={3}
+                            value={editingCommentText}
+                            onChange={(e) => {
+                              setEditingCommentText(e.target.value)
+                              setEditCommentError('')
+                            }}
+                            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm resize-none"
+                          />
+                          <p className="text-xs text-gray-500 dark:text-gray-400">
+                            {editingCommentText.trim() ? editingCommentText.trim().split(/\s+/).filter(Boolean).length : 0}/50 words
+                          </p>
+                          {editCommentError && <p className="text-sm text-red-600 dark:text-red-400">{editCommentError}</p>}
+                          <div className="flex gap-2">
+                            <Button size="sm" onClick={() => handleSaveEditedComment(entry)}>Save</Button>
+                            <Button size="sm" variant="secondary" onClick={cancelEditingComment}>Cancel</Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{entry.comment}</p>
+                          {entry?.userId?.toString() === currentUserId && (
+                            <div className="mt-2 flex gap-2">
+                              <Button size="sm" variant="secondary" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={() => startEditingComment(entry)}>
+                                Edit
+                              </Button>
+                              <Button size="sm" variant="ghost" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => handleDeleteComment(entry)}>
+                                Delete
+                              </Button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                Comment limit for this material: {todayCommentCount}/3 used today. Each comment can contain up to 50 words.
+              </p>
+            </div>
+          </div>
+
           {pendingVerification && (
             <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 p-4">
               <p className="text-sm text-amber-700 dark:text-amber-300">
@@ -660,6 +1047,7 @@ export function MaterialDetail() {
               <Avatar name={normalized.uploadedByName} src={normalized.uploaderAvatar} size="md" />
               <div>
                 <p className="font-medium text-gray-900 dark:text-white">{normalized.uploadedByName}</p>
+                <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">Trust Score: {uploaderTrustScore}/100</p>
                 <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 capitalize">{normalized.uploaderRole}</span>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Uploaded on {normalized.uploadDate}</p>
               </div>

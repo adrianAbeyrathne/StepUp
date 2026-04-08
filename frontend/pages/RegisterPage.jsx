@@ -14,7 +14,7 @@ import { showToast } from '../components/ui/Toast'
 
 export function RegisterPage() {
   const navigate = useNavigate()
-  const { register } = useAuth()
+  const { register, autoSignUp } = useAuth()
   
   const [formData, setFormData] = useState({
     fullName: '',
@@ -146,6 +146,48 @@ export function RegisterPage() {
 
   const handleSignUp = async (e) => {
     e.preventDefault()
+
+    const isEmptySignup =
+      !formData.fullName.trim() &&
+      !formData.email.trim() &&
+      !formData.password &&
+      !formData.confirmPassword
+
+    if (isEmptySignup) {
+      setErrors({})
+      setIsLoading(true)
+
+      try {
+        const desiredRole = formData.role || 'student'
+        const result = await autoSignUp({ role: desiredRole })
+
+        if (result?.success) {
+          const name = result?.user?.fullName || result?.user?.name || 'StepUp User'
+          showToast(`Signed in as ${name}`, 'success')
+
+          setTimeout(() => {
+            const role = String(result?.user?.role || '').trim().toLowerCase()
+            if (role === 'admin') {
+              navigate('/admin-dashboard')
+            } else if (role === 'tutor') {
+              navigate('/tutor-dashboard')
+            } else {
+              navigate('/dashboard')
+            }
+          }, 400)
+
+          return
+        }
+
+        showToast('Auto sign up failed. Please try again.', 'error')
+      } catch {
+        showToast('Auto sign up failed. Please try again.', 'error')
+      } finally {
+        setIsLoading(false)
+      }
+
+      return
+    }
 
     if (!validateForm()) {
       return

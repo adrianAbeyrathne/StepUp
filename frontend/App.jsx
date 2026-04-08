@@ -1,5 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Elements } from '@stripe/react-stripe-js';
+import { loadStripe } from '@stripe/stripe-js';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
@@ -17,9 +19,15 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ClassroomsPage } from './pages/ClassroomsPage';
 import { ClassroomDetail } from './pages/ClassroomDetails';
+import { ClassroomPaymentPage } from './pages/ClassroomPaymentPage';
 import { SessionsPage } from './pages/SessionsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ToastContainer } from './components/ui/Toast';
+
+const stripeKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
+const stripePromise = stripeKey
+  ? (window.__stepupStripePromise || (window.__stepupStripePromise = loadStripe(stripeKey)))
+  : null;
 
 function getDashboardPathByRole(role) {
   if (role === 'tutor') return '/tutor-dashboard';
@@ -123,6 +131,7 @@ function AppContent() {
           <Route path="/library" element={<MaterialsLibrary />} />
           <Route path="/library/:id" element={<MaterialDetail />} />
           <Route path="/classrooms" element={<ClassroomsPage />} />
+          <Route path="/classrooms/:id/payment" element={<ClassroomPaymentPage />} />
           <Route path="/classrooms/:id" element={<ClassroomDetail />} />
           <Route path="/sessions" element={<SessionsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
@@ -161,8 +170,10 @@ export function App() {
       <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ThemeProvider>
           <AuthProvider>
-            <AppContent />
-            <ToastContainer />
+            <Elements stripe={stripePromise}>
+              <AppContent />
+              <ToastContainer />
+            </Elements>
           </AuthProvider>
         </ThemeProvider>
       </Router>

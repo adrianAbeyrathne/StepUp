@@ -123,6 +123,21 @@ function rememberAccountHint(email) {
   localStorage.setItem(ACCOUNT_HINTS_KEY, JSON.stringify(next))
 }
 
+function generateAutoPassword() {
+  const seed = Math.floor(100000 + Math.random() * 900000)
+  return `StepUp!${seed}A1`
+}
+
+function generateAutoEmail() {
+  const stamp = Date.now()
+  return `stepup_${stamp}@stepup.local`
+}
+
+function generateAutoName() {
+  const suffix = String(Date.now()).slice(-4)
+  return `StepUp User ${suffix}`
+}
+
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -239,6 +254,51 @@ export function AuthProvider({ children }) {
     }
   }
 
+  const autoSignUp = async (options = {}) => {
+    const role = normalizeRole(options?.role) || 'student'
+
+    const email = String(options?.email || '').trim().toLowerCase() || generateAutoEmail()
+    const fullName = String(options?.fullName || '').trim() || generateAutoName()
+    const password = String(options?.password || '') || generateAutoPassword()
+
+    // Prefer real backend accounts when available.
+    try {
+      const reg = await register({ fullName, email, password, role })
+      if (reg?.success) {
+        const loggedIn = await login(email, password)
+        if (loggedIn?.success) {
+          return { success: true, user: loggedIn.user, mode: 'api' }
+        }
+      }
+    } catch {
+      // Fall through to local.
+    }
+
+    // Local fallback: create a minimal local user + mock token.
+    const localUser = normalizeUser({
+      id: `local_${Date.now()}`,
+      fullName,
+      name: fullName,
+      email,
+      role,
+      trustScore: 100,
+    })
+
+    const existingUsers = safeParseUsers()
+    const merged = [
+      localUser,
+      ...existingUsers.filter((item) => String(item?.email || '').trim().toLowerCase() !== localUser.email),
+    ]
+
+    saveUsers(merged)
+    localStorage.setItem('currentUser', JSON.stringify(localUser))
+    localStorage.setItem('authToken', 'mock-token')
+    rememberAccountHint(localUser.email)
+    setCurrentUser(localUser)
+
+    return { success: true, user: localUser, mode: 'local' }
+  }
+
   const logout = () => {
     localStorage.removeItem('currentUser')
     localStorage.removeItem('authToken')
@@ -259,6 +319,7 @@ export function AuthProvider({ children }) {
         isLoading,
         login,
         register,
+        autoSignUp,
         logout,
         isAdmin,
         isTutor,
