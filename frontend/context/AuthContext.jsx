@@ -123,6 +123,16 @@ function rememberAccountHint(email) {
   localStorage.setItem(ACCOUNT_HINTS_KEY, JSON.stringify(next))
 }
 
+async function seedDevTestAccounts() {
+  // Keep dev login accounts synchronized for local testing.
+  if (!import.meta.env.DEV) return
+  try {
+    await fetch('/api/auth/dev/seed-test-accounts', { method: 'POST' })
+  } catch {
+    // Best-effort only; login flow should continue even if this fails.
+  }
+}
+
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -131,6 +141,9 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     bootstrapUsers()
     ensureUserDefaults()
+    seedDevTestAccounts().catch(() => {
+      // Seeding is optional and should not block app startup.
+    })
     hydrateUsersFromApiIfNeeded().catch(() => {
       // Hint hydration is optional.
     })
