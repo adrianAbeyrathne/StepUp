@@ -196,12 +196,23 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
   const handleSubmit = (event) => {
     event.preventDefault()
 
+    let effectiveTags = [...tags]
+    const pendingTag = tagInput.trim()
+    if (pendingTag.startsWith('#')) {
+      const normalizedPendingTag = pendingTag.replace(/^#+/, '').trim()
+      const isValidLength = normalizedPendingTag.length >= 2 && normalizedPendingTag.length <= 20
+      const isDuplicate = effectiveTags.some((tag) => tag.toLowerCase() === normalizedPendingTag.toLowerCase())
+      if (isValidLength && !isDuplicate && effectiveTags.length < 5) {
+        effectiveTags = [...effectiveTags, normalizedPendingTag]
+      }
+    }
+
     const nextErrors = {
       name: validateName(values.name),
       description: validateDescription(values.description),
       module: validateModule(values.module),
       privacy: validatePrivacy(values.privacy),
-      tags: tags.length < 1 ? 'Please add at least 1 tag' : '',
+      tags: effectiveTags.length < 1 ? 'Please add at least 1 tag' : '',
     }
 
     setTouched({ name: true, description: true, module: true, privacy: true, tags: true })
@@ -226,7 +237,7 @@ export function CreateClassroomModal({ isOpen, onClose, onSuccess }) {
         description: values.description.trim(),
         module: values.module,
         privacy: values.privacy,
-        tags: tags.map((tag) => tag.replace(/^#+/, '')),
+        tags: effectiveTags.map((tag) => tag.replace(/^#+/, '')),
         owner: user.fullName || user.name || 'Unknown User',
         ownerName: user.fullName || user.name || 'Unknown User',
         ownerId: user.id || 'unknown',
