@@ -6,10 +6,6 @@ import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
 import { showToast } from '../ui/Toast'
 import { useAuth } from '../../context/AuthContext'
-import {
-  createJoinRequest,
-  respondToInvitation,
-} from '../../utils/classroomCollaboration'
 
 function readArray(key) {
   try {
@@ -69,93 +65,104 @@ export function ClassroomCard({ classroom, onActionComplete }) {
           ? classroom.members
           : 1
 
-  const isOwner = classroom.ownerId === currentUserId ||
+  const isOwner = classroom.ownerId?.toString() === currentUserId ||
     ownerName === currentUser?.fullName
 
   const isMember = (() => {
     try {
       const joined = JSON.parse(localStorage.getItem('joinedClassrooms') || '[]')
       const joinedList = Array.isArray(joined) ? joined : []
-      return isOwner || joinedList.some((j) => (
-        j?.classroomId?.toString() === classroom.id?.toString() &&
-        j?.userId?.toString() === currentUserId
-      ))
+      return joinedList.some((j) => j?.classroomId?.toString() === classroom.id?.toString())
     } catch {
-      return isOwner
+      return false
     }
   })()
 
-  const pendingInvitation = (() => {
-    try {
-      const invites = JSON.parse(localStorage.getItem('classroomInvitations') || '[]')
-      const list = Array.isArray(invites) ? invites : []
-      return list.find((inv) => (
-        inv?.classroomId?.toString() === classroom.id?.toString() &&
-        inv?.invitedUserId?.toString() === currentUserId &&
-        inv?.status === 'pending'
-      ))
-    } catch {
-      return null
-    }
-  })()
-
-  const alreadyRequested = (() => {
+  const hasPendingRequest = (() => {
     try {
       const requests = JSON.parse(localStorage.getItem('classroomJoinRequests') || '[]')
       const list = Array.isArray(requests) ? requests : []
-      return list.some((request) => (
-        request?.classroomId?.toString() === classroom.id?.toString() &&
-        request?.requestedByUserId?.toString() === currentUserId &&
-        request?.status === 'pending'
+      return list.some((r) => (
+        r?.classroomId?.toString() === classroom.id?.toString() &&
+        r?.requestedByUserId?.toString() === currentUserId &&
+        r?.status === 'pending'
       ))
     } catch {
       return false
     }
   })()
 
-  const handleJoinRequest = () => {
+  const isPrivate = classroom.privacy === 'private'
+
+  const handleRequestToJoin = () => {
     if (!currentUser?.id) {
-      showToast('Please login to request access.', 'error')
+      showToast('Please log in to request access', 'error')
       return
     }
 
-    const result = createJoinRequest({ classroom, user: currentUser })
-    if (!result.ok && result.reason === 'already-pending') {
-      showToast('Join request sent! Waiting for owner approval.', 'info')
-      return
+    try {
+      const request = {
+        id: 'req_' + Date.now().toString(),
+        classroomId: classroom.id?.toString(),
+        classroomName: classroom.name,
+        classroomModule: classroom.module || '',
+        requestedByUserId: currentUser.id?.toString(),
+        requestedByName: currentUser.fullName || currentUser.name,
+        requestedByAvatar: currentUser.avatar,
+        ownerId: classroom.ownerId?.toString() || '',
+        ownerName: classroom.ownerName || '',
+        status: 'pending',
+        requestedDate: new Date().toLocaleDateString('en-GB'),
+        createdAt: new Date().toISOString(),
+      }
+
+      let existing = []
+      try {
+        const raw = localStorage.getItem('classroomJoinRequests')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          existing = Array.isArray(parsed) ? parsed : []
+        }
+      } catch {
+        existing = []
+      }
+
+      localStorage.setItem('classroomJoinRequests', JSON.stringify([request, ...existing]))
+
+      if (classroom.ownerId) {
+        let notifications = []
+        try {
+          const raw = localStorage.getItem('notifications')
+          if (raw) {
+            const parsed = JSON.parse(raw)
+            notifications = Array.isArray(parsed) ? parsed : []
+          }
+        } catch {
+          notifications = []
+        }
+
+        const notif = {
+          id: 'notif_' + Date.now().toString(),
+          userId: classroom.ownerId.toString(),
+          title: 'New Join Request 📨',
+          message: `${request.requestedByName} wants to join your classroom "${classroom.name}". Approve or reject this request.`,
+          type: 'join_request',
+          isRead: false,
+          link: '/classrooms/' + classroom.id,
+          classroomId: classroom.id,
+          requestId: request.id,
+          createdAt: new Date().toISOString(),
+        }
+
+        localStorage.setItem('notifications', JSON.stringify([notif, ...notifications]))
+      }
+
+      showToast('Join request sent!', 'success')
+      window.location.reload()
+    } catch (err) {
+      console.error('Request failed:', err)
+      showToast('Failed to send request', 'error')
     }
-
-    if (!result.ok) {
-      showToast('Unable to send join request right now.', 'error')
-      return
-    }
-
-    showToast('Join request sent! Waiting for owner approval.', 'success')
-    if (typeof onActionComplete === 'function') onActionComplete()
-  }
-
-  const handleInvitationResponse = (decision) => {
-    if (!pendingInvitation) return
-
-    const result = respondToInvitation({
-      classroom,
-      user: currentUser,
-      decision,
-      invitationId: pendingInvitation.id,
-    })
-
-    if (!result.ok) {
-      showToast('Unable to update invitation response.', 'error')
-      return
-    }
-
-    if (decision === 'accept') {
-      showToast(`You joined ${pendingInvitation.classroomName}! Added to your calendar.`, 'success')
-    } else {
-      showToast('Invitation declined.', 'info')
-    }
-
-    if (typeof onActionComplete === 'function') onActionComplete()
   }
 
   const tags = getTags(classroom)
@@ -199,41 +206,21 @@ export function ClassroomCard({ classroom, onActionComplete }) {
       </div>
 
       <div className="mt-4 space-y-2">
-        {isOwner ? (
-          <>
-            <Badge variant="warning" className="inline-flex items-center gap-1"><Crown className="h-3 w-3" />Owner</Badge>
-            <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
-              Enter Classroom
-            </Button>
-          </>
-        ) : isMember ? (
-          <>
-            <Badge variant="success">Member</Badge>
-            <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
-              Enter Classroom
-            </Button>
-          </>
-        ) : pendingInvitation ? (
-          <>
-            <Badge variant="warning">Invited</Badge>
-            <div className="grid grid-cols-2 gap-2">
-              <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={() => handleInvitationResponse('accept')}>
-                Accept
-              </Button>
-              <Button className="w-full border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-700 dark:text-red-300" variant="secondary" onClick={() => handleInvitationResponse('reject')}>
-                Decline
-              </Button>
-            </div>
-          </>
-        ) : privacy === 'shared' ? (
-          <Button className="w-full" variant="secondary" onClick={handleJoinRequest} disabled={alreadyRequested}>
-            {alreadyRequested ? 'Request Sent' : 'Request to Join'}
+        {isOwner || isMember ? (
+          <Button className="w-full" onClick={() => navigate(`/classrooms/${classroom.id}`)} rightIcon={<ArrowRight className="h-4 w-4" />}>
+            Enter Classroom
           </Button>
-        ) : (
-          <div className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2 text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
-            <Lock className="h-4 w-4" />
-            This classroom is private
+        ) : isPrivate ? (
+          <div className="text-center py-4">
+            <Lock className="h-8 w-8 text-gray-400 mx-auto mb-2" />
+            <p className="text-sm text-gray-500">This classroom is private</p>
           </div>
+        ) : hasPendingRequest ? (
+          <Badge variant="warning">Request Pending</Badge>
+        ) : (
+          <Button className="w-full" variant="secondary" onClick={handleRequestToJoin}>
+            Request to Join
+          </Button>
         )}
       </div>
     </motion.div>

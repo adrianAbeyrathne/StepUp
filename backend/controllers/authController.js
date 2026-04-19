@@ -1,6 +1,52 @@
 const User = require('../models/User');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const mongoose = require('mongoose');
+
+function isDbConnected() {
+  return mongoose.connection && mongoose.connection.readyState === 1;
+}
+
+function normalizeRole(role = 'Student') {
+  const value = String(role || '').trim().toLowerCase();
+  if (value === 'tutor') return 'Tutor';
+  if (value === 'representative') return 'Representative';
+  if (value === 'lecturer') return 'Lecturer';
+  if (value === 'admin') return 'Admin';
+  return 'Student';
+}
+
+function inferRoleFromEmail(email = '') {
+  return String(email || '').toLowerCase().includes('admin') ? 'Admin' : 'Student';
+}
+
+function base64Url(input) {
+  return Buffer.from(String(input || ''), 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function sendDevMockLogin(res, { email, name, role }) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const normalizedRole = normalizeRole(role || inferRoleFromEmail(normalizedEmail));
+  const fallbackName = String(name || normalizedEmail.split('@')[0] || 'Development User').trim() || 'Development User';
+  const id = `dev_${base64Url(normalizedEmail).slice(0, 24)}`;
+  const token = `mock_token_${base64Url(normalizedEmail)}`;
+
+  return res.json({
+    success: true,
+    message: 'Login successful (development fallback)',
+    data: {
+      token,
+      user: {
+        id,
+        name: fallbackName,
+        fullName: fallbackName,
+        email: normalizedEmail,
+        role: normalizedRole,
+        trustScore: 0
+      }
+    }
+  });
+}
 
 function isBcryptHash(value) {
   return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(value || ''));
@@ -116,6 +162,14 @@ exports.login = async (req, res, next) => {
       });
     }
 
+    if (process.env.NODE_ENV !== 'production' && !isDbConnected()) {
+      return sendDevMockLogin(res, {
+        email: normalizedEmail,
+        name: userName,
+        role: req.body.role
+      });
+    }
+
     // Find user and include password field
     const user = await User.findOne({ email: normalizedEmail }).select('+password');
 
@@ -177,6 +231,16 @@ exports.login = async (req, res, next) => {
       }
     });
   } catch (error) {
+    if (process.env.NODE_ENV !== 'production') {
+      const dbDisconnected = !isDbConnected() || /ECONNREFUSED|Mongo|Mongoose|topology/i.test(String(error && error.message));
+      if (dbDisconnected) {
+        return sendDevMockLogin(res, {
+          email: String(req.body?.email || '').trim().toLowerCase(),
+          name: req.body?.name || req.body?.fullName || req.body?.username || '',
+          role: req.body?.role
+        });
+      }
+    }
     next(error);
   }
 };

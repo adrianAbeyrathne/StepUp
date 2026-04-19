@@ -1,55 +1,55 @@
 {
-  "hash": "2d0ed69e",
+  "hash": "a9253d6d",
   "configHash": "104c5019",
-  "lockfileHash": "1a5f345d",
-  "browserHash": "85dc13e0",
+  "lockfileHash": "4ae486dc",
+  "browserHash": "8fe7ec17",
   "optimized": {
     "react": {
       "src": "../../node_modules/react/index.js",
       "file": "react.js",
-      "fileHash": "0af417ca",
+      "fileHash": "16da4760",
       "needsInterop": true
     },
     "react-dom": {
       "src": "../../node_modules/react-dom/index.js",
       "file": "react-dom.js",
-      "fileHash": "b3a32867",
+      "fileHash": "9cb62532",
       "needsInterop": true
     },
     "react/jsx-dev-runtime": {
       "src": "../../node_modules/react/jsx-dev-runtime.js",
       "file": "react_jsx-dev-runtime.js",
-      "fileHash": "562cfe94",
+      "fileHash": "9cae7127",
       "needsInterop": true
     },
     "react/jsx-runtime": {
       "src": "../../node_modules/react/jsx-runtime.js",
       "file": "react_jsx-runtime.js",
-      "fileHash": "58d06dae",
+      "fileHash": "414667c8",
       "needsInterop": true
     },
     "framer-motion": {
       "src": "../../node_modules/framer-motion/dist/es/index.mjs",
       "file": "framer-motion.js",
-      "fileHash": "34ddb48e",
+      "fileHash": "023240cc",
       "needsInterop": false
     },
     "lucide-react": {
       "src": "../../node_modules/lucide-react/dist/esm/lucide-react.js",
       "file": "lucide-react.js",
-      "fileHash": "45dd3f78",
+      "fileHash": "e1b9529b",
       "needsInterop": false
     },
     "react-dom/client": {
       "src": "../../node_modules/react-dom/client.js",
       "file": "react-dom_client.js",
-      "fileHash": "a55e269e",
+      "fileHash": "d876ff45",
       "needsInterop": true
     },
     "react-router-dom": {
       "src": "../../node_modules/react-router-dom/dist/index.js",
       "file": "react-router-dom.js",
-      "fileHash": "94b33572",
+      "fileHash": "656ba88e",
       "needsInterop": false
     }
   },

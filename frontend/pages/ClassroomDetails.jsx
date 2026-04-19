@@ -209,84 +209,136 @@ export function ClassroomDetail() {
     writeMap(KEYS.activity, map)
     setActivity(next)
   }
-  const approveRequest = async (requestId) => {
-    const request = joinRequests.find((entry) => entry?.id?.toString() === requestId?.toString())
-    const authToken = localStorage.getItem('authToken')
+  const approveJoinRequest = (requestId) => {
+    try {
+      const raw = localStorage.getItem('classroomJoinRequests')
+      const requests = raw ? JSON.parse(raw) : []
+      const request = requests.find((r) => r.id === requestId)
 
-    if (request?.userId && authToken) {
+      if (!request) return
+
+      let membersMap = {}
       try {
-        const result = await requestJoinDecision({
-          classroomId: id,
-          userId: request.userId,
-          decision: 'approve',
-          token: authToken,
-        })
-
-        const approvedMember = result?.data?.membership?.userId
-        const approvedUserId = approvedMember?._id || request.userId
-        const approvedUserName = approvedMember?.name || request.userName
-
-        if (approvedUserId && !members.some((m) => m?.userId?.toString() === approvedUserId?.toString())) {
-          saveMembers([
-            ...members,
-            {
-              userId: approvedUserId,
-              userName: approvedUserName,
-              role: 'member',
-              joinedAt: new Date().toISOString(),
-            },
-          ])
-        }
-
-        saveJoinRequests(joinRequests.filter((entry) => entry?.id?.toString() !== requestId?.toString()))
-        addActivity(approvedUserName, 'joined the classroom')
-        showToast('Member approved! Calendar event and reminder created.', 'success')
-        return
+        const membersRaw = localStorage.getItem('classroomMembersByClassroom')
+        if (membersRaw) membersMap = JSON.parse(membersRaw)
       } catch {
-        // Fall through to local fallback behavior for environments still using local mode.
+        membersMap = {}
       }
-    }
 
-    const fallback = resolveJoinRequest({ classroom, requestId, decision: 'approve' })
-    if (!fallback.ok) {
-      showToast('Unable to approve this request.', 'error')
-      return
+      const roomId = classroom.id?.toString()
+      const currentMembers = Array.isArray(membersMap[roomId]) ? membersMap[roomId] : []
+
+      membersMap[roomId] = [
+        ...currentMembers,
+        {
+          userId: request.requestedByUserId,
+          userName: request.requestedByName,
+          role: 'member',
+          avatar: request.requestedByAvatar,
+          joinedAt: new Date().toISOString(),
+        },
+      ]
+
+      localStorage.setItem('classroomMembersByClassroom', JSON.stringify(membersMap))
+
+      let joined = []
+      try {
+        const joinedRaw = localStorage.getItem('joinedClassrooms')
+        if (joinedRaw) {
+          const parsed = JSON.parse(joinedRaw)
+          joined = Array.isArray(parsed) ? parsed : []
+        }
+      } catch {
+        joined = []
+      }
+
+      joined.push({
+        classroomId: roomId,
+        joinedAt: new Date().toISOString(),
+      })
+
+      localStorage.setItem('joinedClassrooms', JSON.stringify(joined))
+
+      const updated = requests.map((r) => (
+        r.id === requestId ? { ...r, status: 'approved' } : r
+      ))
+      localStorage.setItem('classroomJoinRequests', JSON.stringify(updated))
+
+      let notifications = []
+      try {
+        const notificationsRaw = localStorage.getItem('notifications')
+        if (notificationsRaw) {
+          const parsed = JSON.parse(notificationsRaw)
+          notifications = Array.isArray(parsed) ? parsed : []
+        }
+      } catch {
+        notifications = []
+      }
+
+      notifications.unshift({
+        id: 'notif_' + Date.now(),
+        userId: request.requestedByUserId,
+        title: 'Join Request Approved ✓',
+        message: `Your request to join "${classroom.name}" has been approved!`,
+        type: 'join_approved',
+        isRead: false,
+        link: '/classrooms/' + roomId,
+        createdAt: new Date().toISOString(),
+      })
+
+      localStorage.setItem('notifications', JSON.stringify(notifications))
+
+      showToast('Request approved!', 'success')
+      window.location.reload()
+    } catch (err) {
+      console.error('Approve failed:', err)
+      showToast('Failed to approve request', 'error')
     }
-    const fallbackRequest = fallback.request
-    const nextMembers = readMap(KEYS.members)[id] || members
-    saveMembers(nextMembers)
-    setJoinRequests(getPendingMembershipEntries(id))
-    addActivity(fallbackRequest?.userName, 'joined the classroom', fallbackRequest?.userAvatar)
-    showToast('Member approved!', 'success')
   }
 
-  const rejectRequest = async (requestId) => {
-    const request = joinRequests.find((entry) => entry?.id?.toString() === requestId?.toString())
-    const authToken = localStorage.getItem('authToken')
+  const rejectJoinRequest = (requestId) => {
+    try {
+      const raw = localStorage.getItem('classroomJoinRequests')
+      const requests = raw ? JSON.parse(raw) : []
+      const request = requests.find((r) => r.id === requestId)
 
-    if (request?.userId && authToken) {
+      if (!request) return
+
+      const updated = requests.map((r) => (
+        r.id === requestId ? { ...r, status: 'rejected' } : r
+      ))
+      localStorage.setItem('classroomJoinRequests', JSON.stringify(updated))
+
+      let notifications = []
       try {
-        await requestJoinDecision({
-          classroomId: id,
-          userId: request.userId,
-          decision: 'reject',
-          token: authToken,
-        })
-        saveJoinRequests(joinRequests.filter((entry) => entry?.id?.toString() !== requestId?.toString()))
-        showToast('Request rejected', 'info')
-        return
+        const notificationsRaw = localStorage.getItem('notifications')
+        if (notificationsRaw) {
+          const parsed = JSON.parse(notificationsRaw)
+          notifications = Array.isArray(parsed) ? parsed : []
+        }
       } catch {
-        // Fall through to local fallback behavior.
+        notifications = []
       }
-    }
 
-    const result = resolveJoinRequest({ classroom, requestId, decision: 'deny' })
-    if (!result.ok) {
-      showToast('Unable to reject this request.', 'error')
-      return
+      notifications.unshift({
+        id: 'notif_' + Date.now(),
+        userId: request.requestedByUserId,
+        title: 'Join Request Rejected',
+        message: `Your request to join "${classroom.name}" was not approved.`,
+        type: 'join_rejected',
+        isRead: false,
+        link: '/classrooms',
+        createdAt: new Date().toISOString(),
+      })
+
+      localStorage.setItem('notifications', JSON.stringify(notifications))
+
+      showToast('Request rejected', 'info')
+      window.location.reload()
+    } catch (err) {
+      console.error('Reject failed:', err)
+      showToast('Failed to reject request', 'error')
     }
-    setJoinRequests(getPendingMembershipEntries(id))
-    showToast('Request rejected', 'info')
   }
 
   const pendingJoinRequests = joinRequests.filter((entry) => entry?.flowType === 'join_request' && entry?.status === 'pending')
@@ -863,26 +915,44 @@ export function ClassroomDetail() {
               )}
 
               {isOwner && (
-                <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+                <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 mb-6">
                   <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">Pending Join Requests</h3>
-                  {pendingJoinRequests.length === 0 ? (
-                    <p className="text-sm text-gray-500 dark:text-gray-400">No pending join requests</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {pendingJoinRequests.map((request) => (
-                        <div key={request.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex items-center justify-between gap-3">
-                          <div>
-                            <p className="font-medium text-gray-900 dark:text-white">{request.userName}</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">Requested on {request.requestedDate || '-'}</p>
+                  {(() => {
+                    let requests = []
+                    try {
+                      const raw = localStorage.getItem('classroomJoinRequests')
+                      if (raw) {
+                        const parsed = JSON.parse(raw)
+                        requests = (Array.isArray(parsed) ? parsed : []).filter((r) => (
+                          r.classroomId?.toString() === classroom.id?.toString() &&
+                          r.status === 'pending'
+                        ))
+                      }
+                    } catch {
+                      requests = []
+                    }
+
+                    if (requests.length === 0) {
+                      return <p className="text-sm text-gray-500 dark:text-gray-400">No pending join requests</p>
+                    }
+
+                    return (
+                      <div className="space-y-3">
+                        {requests.map((request) => (
+                          <div key={request.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex items-center justify-between gap-3">
+                            <div>
+                              <p className="font-medium text-gray-900 dark:text-white">{request.requestedByName}</p>
+                              <p className="text-xs text-gray-500 dark:text-gray-400">Requested on {request.requestedDate || '-'}</p>
+                            </div>
+                            <div className="flex gap-2">
+                              <Button size="sm" onClick={() => approveJoinRequest(request.id)}>Approve</Button>
+                              <Button size="sm" variant="secondary" onClick={() => rejectJoinRequest(request.id)}>Reject</Button>
+                            </div>
                           </div>
-                          <div className="flex gap-2">
-                            <Button size="sm" onClick={() => approveRequest(request.id)}>Approve</Button>
-                            <Button size="sm" variant="secondary" onClick={() => rejectRequest(request.id)}>Reject</Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    )
+                  })()}
 
                   <div className="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700">
                     <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">Outstanding Invitations</h4>

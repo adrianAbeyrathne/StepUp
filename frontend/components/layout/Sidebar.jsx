@@ -79,7 +79,7 @@ export function Sidebar({ isOpen, setIsOpen }) {
         path: '/admin/moderation',
       },
       {
-        name: 'Analytics',
+        name: 'Analytics Dashboard',
         icon: BarChart3,
         path: '/admin/analytics',
       },

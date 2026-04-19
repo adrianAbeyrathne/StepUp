@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const mongoose = require('mongoose');
 
 /**
  * Middleware to protect routes - verifies JWT token
@@ -43,6 +44,20 @@ exports.protect = async (req, res, next) => {
       const email = emailHeader || `dev_${userId}@stepup.local`;
       const name = nameHeader || 'Development User';
       const role = normalizeRole(roleHeader || 'Student');
+
+      const dbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+      if (!dbConnected) {
+        req.user = {
+          _id: userId,
+          id: userId,
+          name,
+          email,
+          role,
+          trustScore: 0,
+          isVerified: false
+        };
+        return next();
+      }
 
       let user = await User.findOne({ email });
       if (!user) {
