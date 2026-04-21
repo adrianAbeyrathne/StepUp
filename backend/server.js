@@ -85,9 +85,13 @@ app.use('/api/materials', require('./routes/materialRoutes'));
 app.use('/api/verification', require('./routes/verificationRoutes'));
 app.use('/api/versions', require('./routes/versionRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
+app.use('/api/payments', require('./routes/paymentRoutes'));
+app.use('/api/admin/analytics', require('./routes/adminAnalyticsRoutes'));
+app.use('/api/admin/users', require('./routes/adminUserRoutes'));
 app.use('/api/classrooms', require('./routes/classroomRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/calendar', require('./routes/calendarRoutes'));
+app.use('/api/qa', require('./routes/qaRoutes'));
 
 // Backward-compatible direct alias for calendar events.
 app.get('/api/calendar/events', require('./middleware/authMiddleware').protect, require('./controllers/calendarController').getMyCalendarEvents);
@@ -151,7 +155,7 @@ app.use((err, req, res, next) => {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({
         success: false,
-        message: 'File size exceeds the maximum allowed (10MB)'
+        message: 'File size exceeds the maximum allowed'
       });
     }
     return res.status(400).json({
@@ -172,7 +176,7 @@ app.use((err, req, res, next) => {
 });
 
 // Start server
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5600;
 const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`)
 });

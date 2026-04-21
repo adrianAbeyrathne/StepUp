@@ -4,6 +4,8 @@ const User = require('../models/User');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { buildModerationResult } = require('../utils/contentModeration');
+const { createNotification } = require('./notificationController');
 
 // Configure multer for file uploads
 const storage = multer.diskStorage({
@@ -92,6 +94,31 @@ exports.uploadMaterial = async (req, res, next) => {
           message: `Students can only upload Notes and Summaries. ${contentType} can only be uploaded by Tutors, Representatives, Lecturers, or Admins.`
         });
       }
+    }
+
+    // Pre-moderation check (block inappropriate language)
+    const moderation = buildModerationResult({
+      title,
+      description,
+      topic,
+    });
+
+    if (moderation.isBlocked) {
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      await createNotification(
+        req.user._id,
+        'Upload Blocked',
+        `Your upload was blocked due to inappropriate language (${moderation.matches.join(', ')}).`,
+        'system',
+        { type: 'pre-moderation', matches: moderation.matches },
+        '/upload',
+      );
+      return res.status(400).json({
+        success: false,
+        message: 'Upload blocked due to inappropriate language.'
+      });
     }
 
     // Create material

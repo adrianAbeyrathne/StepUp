@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   AlertTriangle,
@@ -13,52 +13,130 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { useNavigate } from 'react-router-dom'
-import { mockReports, mockMaterials } from '../../data/mockData'
+import { mockReports } from '../../data/mockData'
+import { useAuth } from '../../context/AuthContext'
 
 export function ModerationPanel() {
   const navigate = useNavigate()
+  const { currentUser } = useAuth()
   const [selectedReport, setSelectedReport] = useState(null)
   const [moderationAction, setModerationAction] = useState('')
   const [filterStatus, setFilterStatus] = useState('all')
   const [filterReason, setFilterReason] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
+  const [reports, setReports] = useState([])
+  const [isLoading, setIsLoading] = useState(false)
+
+  const authHeaders = useMemo(() => {
+    const savedToken = localStorage.getItem('authToken') || ''
+    const fallbackToken = currentUser?.id ? `mock_token_${currentUser.id}` : ''
+    const token = savedToken || fallbackToken
+    return {
+      Authorization: `Bearer ${token}`,
+      'x-user-email': currentUser?.email || '',
+      'x-user-name': currentUser?.fullName || currentUser?.name || '',
+      'x-user-role': currentUser?.role || 'admin',
+    }
+  }, [currentUser?.id, currentUser?.email, currentUser?.fullName, currentUser?.name, currentUser?.role])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      setIsLoading(true)
+      try {
+        const response = await fetch('/api/reports?limit=200', { headers: authHeaders })
+        const payload = await response.json().catch(() => ({}))
+        if (!cancelled && response.ok) {
+          setReports(payload?.data?.reports || [])
+          return
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+
+      if (!cancelled) {
+        setReports(mockReports)
+      }
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [authHeaders])
 
   // Filter reports
-  const filteredReports = mockReports.filter((report) => {
+  const filteredReports = reports.filter((report) => {
+    const statusValue = String(report.status || '').toLowerCase()
     const statusMatch =
       filterStatus === 'all' ||
-      (filterStatus === 'pending' && report.status === 'pending') ||
-      (filterStatus === 'resolved' && report.status === 'resolved') ||
-      (filterStatus === 'dismissed' && report.status === 'dismissed')
+      (filterStatus === 'pending' && statusValue === 'pending') ||
+      (filterStatus === 'resolved' && statusValue === 'resolved') ||
+      (filterStatus === 'dismissed' && statusValue === 'dismissed')
 
     const reasonMatch =
       filterReason === 'all' || report.reason === filterReason
 
     const searchMatch =
       searchTerm === '' ||
-      report.materialTitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      report.reportedBy.toLowerCase().includes(searchTerm.toLowerCase())
+      String(report.materialTitle || report.materialId?.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(report.reportedBy?.name || report.reportedBy || '').toLowerCase().includes(searchTerm.toLowerCase())
 
     return statusMatch && reasonMatch && searchMatch
   })
 
-  const handleApproveReport = () => {
-    if (selectedReport) {
-      alert(`Content action taken: ${moderationAction}`)
-      setSelectedReport(null)
-      setModerationAction('')
+  const handleApproveReport = async () => {
+    if (!selectedReport || !moderationAction) return
+
+    const reportId = selectedReport._id || selectedReport.id
+    if (!reportId) return
+
+    const actionMap = {
+      approve: `/api/reports/${reportId}/approve`,
+      hide: `/api/reports/${reportId}/hide`,
+      remove: `/api/reports/${reportId}/remove`,
+      warn: `/api/reports/${reportId}/warn`,
+      ban: `/api/reports/${reportId}/ban`,
+    }
+
+    const endpoint = actionMap[moderationAction]
+    if (!endpoint) return
+
+    const payload = moderationAction === 'warn'
+      ? { message: 'Please avoid inappropriate content. This is a warning.' }
+      : moderationAction === 'ban'
+        ? { reason: 'Policy violation' }
+        : undefined
+
+    await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: payload ? JSON.stringify(payload) : undefined,
+    })
+
+    setSelectedReport(null)
+    setModerationAction('')
+
+    try {
+      const response = await fetch('/api/reports?limit=200', { headers: authHeaders })
+      const refreshed = await response.json().catch(() => ({}))
+      if (response.ok) setReports(refreshed?.data?.reports || [])
+    } catch {
+      // ignore
     }
   }
 
   const handleDismissReport = () => {
-    if (selectedReport) {
-      alert(`Report dismissed`)
-      setSelectedReport(null)
-      setModerationAction('')
-    }
+    if (!selectedReport) return
+    setSelectedReport(null)
+    setModerationAction('')
   }
 
   const getReasonColor = (reason) => {
+    const safeReason = String(reason || '').trim() || 'Other'
     const colors = {
       'Inappropriate Content': 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
       'Copyright Violation': 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
@@ -66,16 +144,17 @@ export function ModerationPanel() {
       'Misleading': 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
       'Other': 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
     }
-    return colors[reason] || colors['Other']
+    return colors[safeReason] || colors['Other']
   }
 
   const getStatusColor = (status) => {
+    const safeStatus = String(status || 'pending').toLowerCase()
     const colors = {
       pending: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
       resolved: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
       dismissed: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400',
     }
-    return colors[status] || colors.pending
+    return colors[safeStatus] || colors.pending
   }
 
   return (
@@ -104,7 +183,7 @@ export function ModerationPanel() {
             </h3>
           </div>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">
-            {mockReports.filter((r) => r.status === 'pending').length}
+            {reports.filter((r) => String(r.status || '').toLowerCase() === 'pending').length}
           </p>
         </motion.div>
 
@@ -121,7 +200,7 @@ export function ModerationPanel() {
             </h3>
           </div>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">
-            {mockReports.length}
+            {reports.length}
           </p>
         </motion.div>
 
@@ -138,7 +217,7 @@ export function ModerationPanel() {
             </h3>
           </div>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">
-            {mockReports.filter((r) => r.status === 'resolved').length}
+            {reports.filter((r) => String(r.status || '').toLowerCase() === 'resolved').length}
           </p>
         </motion.div>
       </div>
@@ -200,15 +279,20 @@ export function ModerationPanel() {
           <div className="space-y-3">
             {filteredReports.length > 0 ? (
               <AnimatePresence>
-                {filteredReports.map((report, index) => (
+                {filteredReports.map((report, index) => {
+                  const reportId = report._id || report.id
+                  const isSelected = (selectedReport?._id || selectedReport?.id) === reportId
+                  const statusLabel = String(report.status || 'pending')
+                  const safeStatus = statusLabel.charAt(0).toUpperCase() + statusLabel.slice(1)
+                  return (
                   <motion.div
-                    key={report.id}
+                    key={reportId}
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -20 }}
                     transition={{ delay: index * 0.05 }}
                     className={`p-4 rounded-lg border-2 cursor-pointer transition-all ${
-                      selectedReport?.id === report.id
+                      isSelected
                         ? 'border-red-500 bg-red-50 dark:bg-red-900/20'
                         : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-red-300'
                     }`}
@@ -219,16 +303,16 @@ export function ModerationPanel() {
                         <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
                         <div className="flex-1 min-w-0">
                           <h3 className="font-semibold text-gray-900 dark:text-white truncate">
-                            {report.materialTitle}
+                            {report.materialTitle || report.materialId?.title || 'Material'}
                           </h3>
                           <p className="text-sm text-gray-600 dark:text-gray-400">
-                            Reported by <span className="font-medium">{report.reportedBy}</span>
+                            Reported by <span className="font-medium">{report.reportedBy?.name || report.reportedBy || 'User'}</span>
                           </p>
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-2">
                         <span className={`px-2 py-1 rounded text-xs font-semibold ${getStatusColor(report.status)}`}>
-                          {report.status.charAt(0).toUpperCase() + report.status.slice(1)}
+                          {safeStatus}
                         </span>
                       </div>
                     </div>
@@ -240,10 +324,10 @@ export function ModerationPanel() {
                     </div>
 
                     <p className="text-sm text-gray-600 dark:text-gray-400 mt-3 line-clamp-2">
-                      {report.description}
+                      {report.description || report.comments || report.additionalInfo || ''}
                     </p>
                   </motion.div>
-                ))}
+                )})}
               </AnimatePresence>
             ) : (
               <div className="text-center py-12">
@@ -272,14 +356,14 @@ export function ModerationPanel() {
                   <div>
                     <span className="text-gray-600 dark:text-gray-400">Material:</span>
                     <p className="font-semibold text-gray-900 dark:text-white">
-                      {selectedReport.materialTitle}
+                      {selectedReport.materialTitle || selectedReport.materialId?.title || 'Material'}
                     </p>
                   </div>
                   <div>
                     <span className="text-gray-600 dark:text-gray-400">Reported by:</span>
                     <p className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
                       <User className="h-4 w-4" />
-                      {selectedReport.reportedBy}
+                      {selectedReport.reportedBy?.name || selectedReport.reportedBy || 'User'}
                     </p>
                   </div>
                   <div>
@@ -291,7 +375,7 @@ export function ModerationPanel() {
                   <div>
                     <span className="text-gray-600 dark:text-gray-400">Description:</span>
                     <p className="text-gray-900 dark:text-white mt-1">
-                      {selectedReport.description}
+                      {selectedReport.description || selectedReport.comments || selectedReport.additionalInfo || ''}
                     </p>
                   </div>
                 </div>
@@ -307,10 +391,9 @@ export function ModerationPanel() {
                   className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 mb-4"
                 >
                   <option value="">Select action...</option>
-                  <option value="delete">Delete Content</option>
+                  <option value="remove">Delete Content</option>
                   <option value="hide">Hide Content</option>
                   <option value="warn">Warn User</option>
-                  <option value="suspend">Suspend User</option>
                   <option value="ban">Ban User</option>
                 </select>
               </div>

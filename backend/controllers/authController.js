@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const BannedEmail = require('../models/BannedEmail');
 
 function isBcryptHash(value) {
   return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(value || ''));
@@ -65,6 +66,14 @@ exports.register = async (req, res, next) => {
       });
     }
 
+    const banned = await BannedEmail.findOne({ email: normalizedEmail });
+    if (banned) {
+      return res.status(403).json({
+        success: false,
+        message: 'This email is blocked from registering.'
+      });
+    }
+
     // Create user
     const user = await User.create({
       name,
@@ -126,30 +135,38 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    // Check password and gracefully handle legacy non-bcrypt values.
-    // If a legacy plain-text password matches, re-save to trigger model hashing.
-    let isMatch = false;
-    if (isBcryptHash(user.password)) {
-      isMatch = await bcrypt.compare(password, user.password);
-    } else {
-      isMatch = String(password) === String(user.password || '');
-      if (isMatch) {
-        user.password = String(password);
-        await user.save();
-      }
-    }
+if (user.isBanned) {
+  return res.status(403).json({
+    success: false,
+    message: 'This account has been banned.'
+  });
+}
 
-    // Dev-only compatibility: allow known seeded accounts to use either legacy demo password.
-    if (
-      !isMatch &&
-      process.env.NODE_ENV !== 'production' &&
-      isDevSeedEmail(normalizedEmail) &&
-      isAcceptedDevSeedPassword(password)
-    ) {
-      isMatch = true;
-      user.password = String(password);
-      await user.save();
-    }
+// Check password and gracefully handle legacy non-bcrypt values.
+let isMatch = false;
+
+if (isBcryptHash(user.password)) {
+  isMatch = await bcrypt.compare(password, user.password);
+} else {
+  isMatch = String(password) === String(user.password || '');
+
+  if (isMatch) {
+    user.password = String(password);
+    await user.save();
+  }
+}
+
+// Dev-only compatibility: allow known seeded accounts
+if (
+  !isMatch &&
+  process.env.NODE_ENV !== 'production' &&
+  isDevSeedEmail(normalizedEmail) &&
+  isAcceptedDevSeedPassword(password)
+) {
+  isMatch = true;
+  user.password = String(password);
+  await user.save();
+}
 
     if (!isMatch) {
       return res.status(401).json({

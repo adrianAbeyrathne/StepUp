@@ -10,6 +10,7 @@ import { Dashboard } from './pages/Dashboard';
 import { TutorDashboardPage } from './pages/TutorDashboardPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminAnalyticsPage } from './pages/AdminAnalyticsPage';
+import { AdminPage } from './pages/AdminPage';
 import { MaterialsLibrary } from './pages/MaterialsLibrary';
 import { MaterialDetail } from './pages/MaterialDetail';
 import { AdminModeration } from './pages/AdminModeration';
@@ -22,6 +23,8 @@ import { ClassroomDetail } from './pages/ClassroomDetails';
 import { ClassroomPaymentPage } from './pages/ClassroomPaymentPage';
 import { SessionsPage } from './pages/SessionsPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { QaPage } from './pages/QaPage';
+import { QaQuestionPage } from './pages/QaQuestionPage';
 import { ToastContainer } from './components/ui/Toast';
 
 const stripeKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -134,12 +137,21 @@ function AppContent() {
           <Route path="/classrooms/:id/payment" element={<ClassroomPaymentPage />} />
           <Route path="/classrooms/:id" element={<ClassroomDetail />} />
           <Route path="/sessions" element={<SessionsPage />} />
+          <Route path="/qa" element={<QaPage />} />
+          <Route path="/qa/:id" element={<QaQuestionPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/admin" element={<Navigate to="/admin-dashboard" replace />} />
+          <Route
+            path="/admin"
+            element={(
+              <RoleRoute allowedRoles={['admin']}>
+                <AdminPage />
+              </RoleRoute>
+            )}
+          />
           <Route path="/admin/moderation" element={<AdminModeration />} />
           <Route
             path="/admin/analytics"
-            element={<AdminAnalyticsPage />}
+            element={<Navigate to="/admin?tab=analytics" replace />}
           />
           <Route
             path="/upload"

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users,
@@ -15,65 +15,154 @@ import {
 } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { mockUsers } from '../../data/mockData'
+import { useAuth } from '../../context/AuthContext'
 
 export function UserManagementPanel() {
+  const { currentUser } = useAuth()
   const [selectedUser, setSelectedUser] = useState(null)
   const [filterRole, setFilterRole] = useState('all')
   const [filterStatus, setFilterStatus] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
   const [actionType, setActionType] = useState('')
+  const [users, setUsers] = useState([])
+
+  const authHeaders = useMemo(() => {
+    const savedToken = localStorage.getItem('authToken') || ''
+    const fallbackToken = currentUser?.id ? `mock_token_${currentUser.id}` : ''
+    const token = savedToken || fallbackToken
+    return {
+      Authorization: `Bearer ${token}`,
+      'x-user-email': currentUser?.email || '',
+      'x-user-name': currentUser?.fullName || currentUser?.name || '',
+      'x-user-role': currentUser?.role || 'admin',
+    }
+  }, [currentUser?.id, currentUser?.email, currentUser?.fullName, currentUser?.name, currentUser?.role])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        const response = await fetch('/api/admin/users', { headers: authHeaders })
+        const payload = await response.json().catch(() => ({}))
+        if (!cancelled && response.ok) {
+          setUsers(payload?.data || [])
+          return
+        }
+      } catch {
+        // ignore
+      }
+
+      if (!cancelled) {
+        try {
+          const local = JSON.parse(localStorage.getItem('registeredUsers') || '[]')
+          const normalized = Array.isArray(local)
+            ? local.map((user) => ({
+              ...user,
+              role: String(user?.role || 'student').toLowerCase(),
+              status: user?.isBanned ? 'inactive' : (user?.status || 'active'),
+            }))
+            : []
+          setUsers(normalized.length ? normalized : mockUsers)
+        } catch {
+          setUsers(mockUsers)
+        }
+      }
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [authHeaders])
 
   // Filter users
-  const filteredUsers = mockUsers.filter((user) => {
+  const filteredUsers = users.filter((user) => {
     const roleMatch =
       filterRole === 'all' ||
-      (filterRole === 'student' && user.role === 'student') ||
-      (filterRole === 'tutor' && user.role === 'tutor') ||
-      (filterRole === 'admin' && user.role === 'admin')
+      (filterRole === 'student' && String(user.role || '').toLowerCase() === 'student') ||
+      (filterRole === 'tutor' && String(user.role || '').toLowerCase() === 'tutor') ||
+      (filterRole === 'admin' && String(user.role || '').toLowerCase() === 'admin')
 
     const statusMatch =
       filterStatus === 'all' ||
-      (filterStatus === 'active' && user.status === 'active') ||
-      (filterStatus === 'inactive' && user.status === 'inactive')
+      (filterStatus === 'active' && (user.isBanned === false || user.status === 'active')) ||
+      (filterStatus === 'inactive' && (user.isBanned === true || user.status === 'inactive'))
 
     const searchMatch =
       searchTerm === '' ||
-      user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email.toLowerCase().includes(searchTerm.toLowerCase())
+      String(user.name || user.fullName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      String(user.email || '').toLowerCase().includes(searchTerm.toLowerCase())
 
     return roleMatch && statusMatch && searchMatch
   })
 
-  const handleExecuteAction = () => {
+  const handleExecuteAction = async () => {
     if (selectedUser && actionType) {
-      alert(`Action "${actionType}" executed on user "${selectedUser.name}"`)
+      if (actionType === 'warn') {
+        await fetch(`/api/admin/users/${selectedUser._id || selectedUser.id}/warn`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ message: 'Please avoid inappropriate content. This is a warning.' }),
+        })
+      }
+      if (actionType === 'ban') {
+        await fetch(`/api/admin/users/${selectedUser._id || selectedUser.id}/ban`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify({ reason: 'Policy violation' }),
+        })
+      }
+      if (actionType === 'unban') {
+        await fetch(`/api/admin/users/${selectedUser._id || selectedUser.id}/unban`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+        })
+      }
+
+      try {
+        const response = await fetch('/api/admin/users', { headers: authHeaders })
+        const payload = await response.json().catch(() => ({}))
+        if (response.ok) setUsers(payload?.data || [])
+      } catch {
+        // ignore
+      }
       setSelectedUser(null)
       setActionType('')
     }
   }
 
   const getRoleBadge = (role) => {
+    const safeRole = String(role || 'student').toLowerCase()
     const badges = {
       student: { bg: 'bg-blue-100', text: 'text-blue-700 dark:text-blue-400' },
       tutor: { bg: 'bg-emerald-100', text: 'text-emerald-700 dark:text-emerald-400' },
       admin: { bg: 'bg-purple-100', text: 'text-purple-700 dark:text-purple-400' },
     }
-    const badge = badges[role] || badges.student
+    const badge = badges[safeRole] || badges.student
     return (
       <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${badge.bg} dark:${badge.bg.replace('100', '900/30')} ${badge.text}`}>
-        {role.charAt(0).toUpperCase() + role.slice(1)}
+        {safeRole.charAt(0).toUpperCase() + safeRole.slice(1)}
       </span>
     )
   }
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, isBanned) => {
+    if (isBanned) {
+      return (
+        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400">
+          Banned
+        </span>
+      )
+    }
+    const safeStatus = String(status || 'active').toLowerCase()
     return (
       <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-        status === 'active'
+        safeStatus === 'active'
           ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
           : 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
       }`}>
-        {status.charAt(0).toUpperCase() + status.slice(1)}
+        {safeStatus.charAt(0).toUpperCase() + safeStatus.slice(1)}
       </span>
     )
   }
@@ -228,7 +317,7 @@ export function UserManagementPanel() {
                       </div>
                       <div className="flex flex-col items-end gap-2">
                         {getRoleBadge(user.role)}
-                        {getStatusBadge(user.status)}
+                        {getStatusBadge(user.status, user.isBanned)}
                       </div>
                     </div>
                   </motion.div>
@@ -277,7 +366,7 @@ export function UserManagementPanel() {
                   <div>
                     <span className="text-gray-600 dark:text-gray-400">Status:</span>
                     <div className="mt-1">
-                      {getStatusBadge(selectedUser.status)}
+                      {getStatusBadge(selectedUser.status, selectedUser.isBanned)}
                     </div>
                   </div>
                   <div>

@@ -107,7 +107,7 @@ Edit the `.env` file with your configuration:
 
 ```env
 # Server Configuration
-PORT=5000
+PORT=5600
 NODE_ENV=development
 
 # Database
@@ -140,18 +140,18 @@ npm run dev
 npm start
 ```
 
-The server will run on `http://localhost:5000` (or your configured PORT).
+The server will run on `http://localhost:5600` (or your configured PORT).
 
 ### Health Check
 ```bash
-curl http://localhost:5000/health
+curl http://localhost:5600/health
 ```
 
 ---
 
 ## API Documentation
 
-Base URL: `http://localhost:5000/api`
+Base URL: `http://localhost:5600/api`
 
 All endpoints return JSON in the following format:
 ```json

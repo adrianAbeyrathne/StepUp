@@ -45,6 +45,12 @@ const UserSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  isBanned: {
+    type: Boolean,
+    default: false
+  },
+  banReason: { type: String },
+  bannedAt: { type: Date },
   resetPasswordToken: String,
   resetPasswordExpire: Date,
   createdAt: {
