@@ -35,7 +35,7 @@ const reportSchema = new mongoose.Schema({
   adminAction: {
     type: String,
     default: 'None',
-    enum: ['None', 'Approved', 'Hidden', 'Removed']
+    enum: ['None', 'Approved', 'Hidden', 'Removed', 'Warned', 'Banned']
   },
   reviewedBy: {
     type: mongoose.Schema.Types.ObjectId,

@@ -30,9 +30,12 @@ const notificationSchema = new mongoose.Schema({
       'join_rejected',
       'event_invite',
       'report',
+      'moderation',
+      'payment',
       'system'
     ]
   },
+  metadata: { type: mongoose.Schema.Types.Mixed },
   link: { type: String },
   isRead: { type: Boolean, default: false },
   readAt: { type: Date },

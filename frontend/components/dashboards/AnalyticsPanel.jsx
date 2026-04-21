@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   BarChart,
@@ -10,6 +11,7 @@ import {
   Eye,
 } from 'lucide-react'
 import { mockUsers, mockMaterials, mockSessions, mockClassrooms } from '../../data/mockData'
+import { useAuth } from '../../context/AuthContext'
 
 // Simple chart components (in a real app, use Chart.js or Recharts)
 function SimpleBarChart({ data, title }) {
@@ -70,6 +72,107 @@ function StatCard({ icon: Icon, label, value, trend, color }) {
 }
 
 export function AnalyticsPanel() {
+  const { currentUser } = useAuth()
+  const [range, setRange] = useState('monthly')
+  const [amountFilter, setAmountFilter] = useState('all')
+  const [filterDate, setFilterDate] = useState('')
+  const [analytics, setAnalytics] = useState(null)
+  const [payments, setPayments] = useState([])
+  const [isLoading, setIsLoading] = useState(false)
+
+  const authHeaders = useMemo(() => {
+    const savedToken = localStorage.getItem('authToken') || ''
+    const fallbackToken = currentUser?.id ? `mock_token_${currentUser.id}` : ''
+    const token = savedToken || fallbackToken
+
+    return {
+      Authorization: `Bearer ${token}`,
+      'x-user-email': currentUser?.email || '',
+      'x-user-name': currentUser?.fullName || currentUser?.name || '',
+      'x-user-role': currentUser?.role || 'admin',
+    }
+  }, [currentUser?.id, currentUser?.email, currentUser?.fullName, currentUser?.name, currentUser?.role])
+
+  useEffect(() => {
+    if (filterDate && range !== 'daily') {
+      setRange('daily')
+    }
+  }, [filterDate, range])
+
+  useEffect(() => {
+    if (range !== 'daily' && filterDate) {
+      setFilterDate('')
+    }
+  }, [range, filterDate])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      if (!currentUser?.id) return
+      setIsLoading(true)
+      try {
+        const query = new URLSearchParams({
+          range,
+          amount: amountFilter,
+          months: '6',
+          years: '5',
+          date: filterDate || '',
+        })
+
+        const [overviewRes, paymentsRes] = await Promise.all([
+          fetch(`/api/admin/analytics/overview?${query.toString()}`, {
+            headers: authHeaders,
+          }),
+          fetch(`/api/admin/analytics/payments?${query.toString()}&limit=8`, {
+            headers: authHeaders,
+          }),
+        ])
+
+        const overviewPayload = await overviewRes.json().catch(() => ({}))
+        const paymentsPayload = await paymentsRes.json().catch(() => ({}))
+
+        if (!cancelled && overviewRes.ok) {
+          setAnalytics(overviewPayload?.data || null)
+        }
+        if (!cancelled && paymentsRes.ok) {
+          setPayments(paymentsPayload?.data?.payments || [])
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [currentUser?.id, authHeaders, range, amountFilter, filterDate])
+
+  const trafficData = useMemo(() => {
+    return Array.isArray(analytics?.traffic)
+      ? analytics.traffic.map((item) => ({ label: item.label, value: item.count }))
+      : []
+  }, [analytics])
+
+  const paymentRevenueData = useMemo(() => {
+    return Array.isArray(analytics?.payments)
+      ? analytics.payments.map((item) => ({ label: item.label, value: item.totalRevenue }))
+      : []
+  }, [analytics])
+
+  const tutorCutData = useMemo(() => {
+    return Array.isArray(analytics?.payments)
+      ? analytics.payments.map((item) => ({ label: item.label, value: item.tutorCut }))
+      : []
+  }, [analytics])
+
+  const platformCutData = useMemo(() => {
+    return Array.isArray(analytics?.payments)
+      ? analytics.payments.map((item) => ({ label: item.label, value: item.platformCut }))
+      : []
+  }, [analytics])
+  
   // Calculate statistics
   const totalUsers = mockUsers.length
   const activeUsers = mockUsers.filter((u) => u.status === 'active').length
@@ -142,6 +245,150 @@ export function AnalyticsPanel() {
         <p className="text-gray-500 dark:text-gray-400 mt-1">
           Monitor platform growth and user engagement metrics.
         </p>
+      </div>
+
+      <div className="bg-white dark:bg-gray-800 p-5 rounded-lg border border-gray-200 dark:border-gray-700">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Payment Analytics</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Track revenue, tutor cuts, and platform earnings.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={range}
+              onChange={(event) => setRange(event.target.value)}
+              className="px-3 py-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm"
+            >
+              <option value="daily">Daily</option>
+              <option value="monthly">Monthly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+            <input
+              type="date"
+              value={filterDate}
+              onChange={(event) => setFilterDate(event.target.value)}
+              className="px-3 py-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm"
+            />
+            <select
+              value={amountFilter}
+              onChange={(event) => setAmountFilter(event.target.value)}
+              className="px-3 py-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm"
+            >
+              <option value="all">All Amounts</option>
+              <option value="under500">Under LKR 500</option>
+              <option value="500to1000">LKR 500 - 1000</option>
+              <option value="exact1000">Exactly LKR 1000</option>
+            </select>
+            <button
+              type="button"
+              onClick={async () => {
+                const query = new URLSearchParams({
+                  range,
+                  amount: amountFilter,
+                  months: '6',
+                  years: '5',
+                  date: filterDate || '',
+                })
+                const response = await fetch(`/api/admin/analytics/report?${query.toString()}`, {
+                  headers: authHeaders,
+                })
+                if (!response.ok) return
+                const blob = await response.blob()
+                const url = window.URL.createObjectURL(blob)
+                const link = document.createElement('a')
+                link.href = url
+                link.download = `analytics-report-${Date.now()}.pdf`
+                document.body.appendChild(link)
+                link.click()
+                link.remove()
+                window.URL.revokeObjectURL(url)
+              }}
+              className="px-3 py-2 rounded-md bg-primary-600 text-white text-sm hover:bg-primary-700"
+            >
+              Download Report
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+          <StatCard
+            icon={TrendingUp}
+            label="Total Revenue"
+            value={`LKR ${analytics?.summary?.totalRevenue || 0}`}
+            trend={`Payments: ${analytics?.summary?.totalPayments || 0}`}
+            color="bg-emerald-600"
+          />
+          <StatCard
+            icon={BarChart}
+            label="Tutor Earnings"
+            value={`LKR ${analytics?.summary?.totalTutorCut || 0}`}
+            trend="Tutor cut 70%"
+            color="bg-blue-600"
+          />
+          <StatCard
+            icon={LineChart}
+            label="Platform Earnings"
+            value={`LKR ${analytics?.summary?.totalPlatformCut || 0}`}
+            trend="Platform cut 30%"
+            color="bg-purple-600"
+          />
+          <StatCard
+            icon={PieChart}
+            label="Avg Payment"
+            value={`LKR ${analytics?.summary?.avgPayment || 0}`}
+            trend={range === 'yearly' ? 'Yearly view' : 'Monthly view'}
+            color="bg-amber-600"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+          <SimpleBarChart data={paymentRevenueData} title="Revenue by Period" />
+          <SimpleBarChart data={tutorCutData} title="Tutor Earnings by Period" />
+          <SimpleBarChart data={platformCutData} title="Platform Earnings by Period" />
+          <SimpleBarChart data={trafficData} title="User Traffic" />
+        </div>
+
+        <div className="mt-6">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Recent Payments</h3>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="text-gray-500 dark:text-gray-400">
+                <tr className="border-b border-gray-200 dark:border-gray-700">
+                  <th className="text-left py-2 px-2">Date</th>
+                  <th className="text-left py-2 px-2">Payer</th>
+                  <th className="text-left py-2 px-2">Classroom</th>
+                  <th className="text-left py-2 px-2">Amount</th>
+                  <th className="text-left py-2 px-2">Tutor Cut</th>
+                  <th className="text-left py-2 px-2">Platform Cut</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(payments || []).length === 0 && !isLoading ? (
+                  <tr>
+                    <td className="py-4 px-2 text-gray-500" colSpan={6}>No payments found for this filter.</td>
+                  </tr>
+                ) : (
+                  (payments || []).map((row) => (
+                    <tr key={row._id} className="border-b border-gray-100 dark:border-gray-800">
+                      <td className="py-2 px-2 text-gray-600 dark:text-gray-300">
+                        {row.paidAt ? new Date(row.paidAt).toLocaleDateString() : '-'}
+                      </td>
+                      <td className="py-2 px-2 text-gray-900 dark:text-gray-100">
+                        {row.userName || row.userEmail || 'User'}
+                      </td>
+                      <td className="py-2 px-2 text-gray-900 dark:text-gray-100">
+                        {row.classroomName || 'Classroom'}
+                      </td>
+                      <td className="py-2 px-2 text-gray-900 dark:text-gray-100">LKR {row.amountLkr || 0}</td>
+                      <td className="py-2 px-2 text-gray-600 dark:text-gray-300">LKR {row.tutorCutLkr || 0}</td>
+                      <td className="py-2 px-2 text-gray-600 dark:text-gray-300">LKR {row.platformCutLkr || 0}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       {/* Key Metrics */}

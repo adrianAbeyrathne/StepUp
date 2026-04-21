@@ -6,6 +6,7 @@ import {
   Calendar,
   Check,
   CheckCircle,
+  DollarSign,
   RefreshCw,
   UserPlus,
   Users,
@@ -68,6 +69,8 @@ function getIconConfig(type) {
       return { icon: XCircle, className: 'text-red-500' }
     case 'new_version':
       return { icon: RefreshCw, className: 'text-blue-500' }
+    case 'payment':
+      return { icon: DollarSign, className: 'text-emerald-500' }
     default:
       return { icon: Bell, className: 'text-gray-500' }
   }
@@ -77,7 +80,7 @@ function mapTypeToCategory(type) {
   const t = String(type || '').toLowerCase()
   if (t === 'session') return 'session'
   if (t === 'material' || t === 'verified' || t === 'rejected' || t === 'new_version') return 'material'
-  if (t === 'classroom' || t === 'join_request' || t === 'join_approved' || t === 'join_rejected' || t === 'classroom_invite') return 'classroom'
+  if (t === 'classroom' || t === 'join_request' || t === 'join_approved' || t === 'join_rejected' || t === 'classroom_invite' || t === 'payment') return 'classroom'
   return 'all'
 }
 

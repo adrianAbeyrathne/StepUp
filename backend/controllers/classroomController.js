@@ -2,6 +2,8 @@ const Classroom = require('../models/Classroom');
 const ClassroomMember = require('../models/ClassroomMember');
 const ClassroomMaterial = require('../models/ClassroomMaterial');
 const ClassroomDiscussion = require('../models/ClassroomDiscussion');
+const { buildModerationResult } = require('../utils/contentModeration');
+const { createNotification } = require('./notificationController');
 const ClassroomSession = require('../models/ClassroomSession');
 const CalendarEvent = require('../models/CalendarEvent');
 const Notification = require('../models/Notification');
@@ -1054,6 +1056,22 @@ exports.postDiscussion = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'Please provide content'
+      });
+    }
+
+    const moderation = buildModerationResult({ content });
+    if (moderation.isBlocked) {
+      await createNotification(
+        req.user._id,
+        'Message Blocked',
+        `Your message was blocked due to inappropriate language (${moderation.matches.join(', ')}).`,
+        'system',
+        { type: 'pre-moderation', matches: moderation.matches },
+        `/classrooms/${classroomId}`,
+      );
+      return res.status(400).json({
+        success: false,
+        message: 'Message blocked due to inappropriate language.'
       });
     }
 

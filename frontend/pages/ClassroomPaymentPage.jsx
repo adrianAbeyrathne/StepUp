@@ -91,10 +91,23 @@ export function ClassroomPaymentPage() {
     const savedToken = localStorage.getItem('authToken') || ''
     const fallbackMockToken = currentUser?.id ? `mock_token_${currentUser.id}` : ''
     const token = savedToken || fallbackMockToken
+
+    const normalizeDevEmail = (email) => {
+      const raw = String(email || '').trim().toLowerCase()
+      if (!raw) return ''
+      // Backend User model rejects TLDs longer than 3 chars (e.g. .local).
+      if (raw.endsWith('.local')) {
+        const [localPart] = raw.split('@')
+        return `${localPart}@stepup.com`
+      }
+      return raw
+    }
+
+    const effectiveEmail = normalizeDevEmail(currentUser?.email)
     return {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
-      'x-user-email': currentUser?.email || '',
+      'x-user-email': effectiveEmail,
       'x-user-name': currentUser?.fullName || currentUser?.name || '',
       'x-user-role': currentUser?.role || 'student',
     }
@@ -187,6 +200,39 @@ export function ClassroomPaymentPage() {
     })
 
     writeArray('classroomPayments', filtered)
+  }
+
+  const downloadReceipt = async (intentId) => {
+    if (!intentId) return
+    try {
+      const query = new URLSearchParams({
+        payerName: values.fullName.trim(),
+        payerEmail: values.email.trim(),
+        payerPhone: values.phone.trim(),
+        payerAddressLine: values.addressLine.trim(),
+        payerCity: values.city.trim(),
+        payerCountry: values.country.trim(),
+        payerPostalCode: values.postalCode.trim(),
+      })
+      const response = await fetch(`/api/payments/classrooms/${id}/receipt/${intentId}?${query.toString()}`, {
+        method: 'GET',
+        headers: authHeaders,
+      })
+
+      if (!response.ok) return
+
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `receipt-${intentId}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch {
+      // no-op
+    }
   }
 
   const handlePay = async (event) => {
@@ -301,6 +347,8 @@ export function ClassroomPaymentPage() {
         const confirmPayload = await confirmRes.json().catch(() => ({}))
         showToast(confirmPayload?.message || 'Payment saved locally. Backend enrollment will sync via webhook.', 'info')
       }
+
+      await downloadReceipt(confirmResult.paymentIntent.id)
 
       storePayment()
 

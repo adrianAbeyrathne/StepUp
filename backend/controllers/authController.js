@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const BannedEmail = require('../models/BannedEmail');
 
 function isBcryptHash(value) {
   return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(value || ''));
@@ -40,6 +41,14 @@ exports.register = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'User with this email already exists'
+      });
+    }
+
+    const banned = await BannedEmail.findOne({ email: normalizedEmail });
+    if (banned) {
+      return res.status(403).json({
+        success: false,
+        message: 'This email is blocked from registering.'
       });
     }
 
@@ -101,6 +110,13 @@ exports.login = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
+      });
+    }
+
+    if (user.isBanned) {
+      return res.status(403).json({
+        success: false,
+        message: 'This account has been banned.'
       });
     }
 

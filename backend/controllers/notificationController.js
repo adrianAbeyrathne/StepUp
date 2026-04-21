@@ -4,13 +4,16 @@ const Notification = require('../models/Notification');
  * Helper function to create a notification
  * Can be called from any controller
  */
-exports.createNotification = async (userId, message, type, metadata = {}) => {
+exports.createNotification = async (userId, title, message, type, metadata = {}, link = '') => {
   try {
+    const safeTitle = String(title || '').trim() || 'Notification';
     const notification = await Notification.create({
       userId,
+      title: safeTitle,
       message,
       type,
       metadata,
+      link,
       isRead: false
     });
     return notification;
@@ -24,13 +27,16 @@ exports.createNotification = async (userId, message, type, metadata = {}) => {
 /**
  * Helper function to notify multiple users
  */
-exports.createBulkNotifications = async (userIds, message, type, metadata = {}) => {
+exports.createBulkNotifications = async (userIds, title, message, type, metadata = {}, link = '') => {
   try {
+    const safeTitle = String(title || '').trim() || 'Notification';
     const notifications = userIds.map(userId => ({
       userId,
+      title: safeTitle,
       message,
       type,
       metadata,
+      link,
       isRead: false
     }));
 

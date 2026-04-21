@@ -12,6 +12,7 @@ import {
   DollarSign,
   GraduationCap,
   Calendar,
+  HelpCircle,
   User,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
@@ -42,6 +43,11 @@ export function Sidebar({ isOpen, setIsOpen }) {
       icon: Calendar,
       path: '/sessions',
     },
+    {
+      name: 'Q&A',
+      icon: HelpCircle,
+      path: '/qa',
+    },
   ]
   if (isStudent) {
     navItems.push(
@@ -57,7 +63,7 @@ export function Sidebar({ isOpen, setIsOpen }) {
       },
     )
   }
-  if (isTutor || isRep) {
+  if (isTutor || isRep || isAdmin) {
     navItems.push(
       {
         name: 'Upload Material',
@@ -81,7 +87,7 @@ export function Sidebar({ isOpen, setIsOpen }) {
       {
         name: 'Analytics',
         icon: BarChart3,
-        path: '/admin/analytics',
+        path: '/admin?tab=analytics',
       },
       {
         name: 'User Management',

@@ -4,7 +4,6 @@ import { AlertCircle, BarChart3, Shield, FileCheck, Users, TrendingUp } from 'lu
 import { useAuth } from '../context/AuthContext'
 import { AdminDashboard } from '../components/dashboards/AdminDashboard'
 import { ContentVerificationPanel } from '../components/dashboards/ContentVerificationPanel'
-import { ModerationPanel } from '../components/dashboards/ModerationPanel'
 import { UserManagementPanel } from '../components/dashboards/UserManagementPanel'
 import { AnalyticsPanel } from '../components/dashboards/AnalyticsPanel'
 
@@ -54,12 +53,6 @@ export function AdminPage() {
       label: 'Verify Content',
       icon: FileCheck,
       component: ContentVerificationPanel,
-    },
-    {
-      id: 'moderation',
-      label: 'Moderation',
-      icon: Shield,
-      component: ModerationPanel,
     },
     {
       id: 'users',

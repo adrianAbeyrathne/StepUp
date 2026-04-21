@@ -5,12 +5,12 @@ export default defineConfig({
   plugins: [react()],
   cacheDir: '.vite-cache',
   server: {
-    port: 3001,
+    port: 4200,
     strictPort: true,
     open: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: 'http://localhost:5600',
         changeOrigin: true,
         rewrite: (path) => path,
         configure: (proxy, options) => {
@@ -22,6 +22,6 @@ export default defineConfig({
     }
   },
   define: {
-    'process.env.VITE_API_URL': JSON.stringify(process.env.VITE_API_URL || 'http://localhost:5000/api'),
+    'process.env.VITE_API_URL': JSON.stringify(process.env.VITE_API_URL || 'http://localhost:5600/api'),
   }
 })
