@@ -213,6 +213,9 @@ export function LoginPage() {
                 Sign Up
               </button>
             </p>
+            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+              Demo accounts use password: <span className="font-semibold">password123</span>
+            </p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-5" autoComplete="on" method="post" name="login">

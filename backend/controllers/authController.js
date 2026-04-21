@@ -7,6 +7,28 @@ function isBcryptHash(value) {
   return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(value || ''));
 }
 
+function isDevSeedEmail(email) {
+  const seeded = new Set([
+    'tomhardy@gmail.com',
+    'chucknorris@gmail.com',
+    'johnwalker@gmail.com',
+    'johnwick@gmail.com',
+    'stepupadmin1@gmail.com',
+    'trevorwallace@gmail.com',
+    'travisscott@gmail.com',
+    'zendayacolman@gmail.com',
+    'dukedennis@gmail.com',
+    'ishowspeed@gmail.com',
+    'jimbeam@gmail.com'
+  ]);
+  return seeded.has(String(email || '').trim().toLowerCase());
+}
+
+function isAcceptedDevSeedPassword(password) {
+  const accepted = new Set(['password123', 'Password123!', 'Admin123!']);
+  return accepted.has(String(password || ''));
+}
+
 /**
  * @desc    Register new user
  * @route   POST /api/auth/register
@@ -113,15 +135,38 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    if (user.isBanned) {
-      return res.status(403).json({
-        success: false,
-        message: 'This account has been banned.'
-      });
-    }
+if (user.isBanned) {
+  return res.status(403).json({
+    success: false,
+    message: 'This account has been banned.'
+  });
+}
 
-    // Check if password matches
-    const isMatch = await bcrypt.compare(password, user.password);
+// Check password and gracefully handle legacy non-bcrypt values.
+let isMatch = false;
+
+if (isBcryptHash(user.password)) {
+  isMatch = await bcrypt.compare(password, user.password);
+} else {
+  isMatch = String(password) === String(user.password || '');
+
+  if (isMatch) {
+    user.password = String(password);
+    await user.save();
+  }
+}
+
+// Dev-only compatibility: allow known seeded accounts
+if (
+  !isMatch &&
+  process.env.NODE_ENV !== 'production' &&
+  isDevSeedEmail(normalizedEmail) &&
+  isAcceptedDevSeedPassword(password)
+) {
+  isMatch = true;
+  user.password = String(password);
+  await user.save();
+}
 
     if (!isMatch) {
       return res.status(401).json({
